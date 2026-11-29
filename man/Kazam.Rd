@@ -14,6 +14,7 @@ of the \link[=DBI]{dbConnect()} method.
 \examples{
 library(DBI)
 con <- dbConnect(RKazam::Kazam())
-con
+dbWriteTable(con, "mtcars", mtcars)
+dbGetQuery(con, "SELECT * FROM mtcars WHERE cyl = 4")
 dbDisconnect(con)
 }
