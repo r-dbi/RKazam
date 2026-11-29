@@ -2,6 +2,9 @@
 NULL
 
 KazamResult <- function(connection, statement, inner, is_statement) {
+  # Mutable state lives in an environment:
+  # all copies of a result must see that it has been cleared.
+  # Objects created otherwise get their own environment from `initialize()`.
   state <- new.env(parent = emptyenv())
   # The result set of the store, `NULL` after clearing
   state$inner <- inner
@@ -111,8 +114,8 @@ kazam_inner <- function(res) {
   res@state$inner
 }
 
-# Gives every new object its own state, also with a bare `new("KazamResult")`:
-# without this method, all such objects would share the prototype's environment
-setMethod("initialize", "KazamResult", function(.Object, ..., state = new.env(parent = emptyenv())) {
-  callNextMethod(.Object, ..., state = state)
+# Gives every new object its own state, also with a bare `new("KazamResult")`,
+# and keeps the state of an object that is initialized again
+setMethod("initialize", "KazamResult", function(.Object, ...) {
+  kazam_fresh_state(callNextMethod(.Object, ...))
 })

@@ -5,6 +5,7 @@ KazamConnection <- function(dbname, store, key, bigint) {
   # Mutable state lives in an environment:
   # S4 objects are copied on modification,
   # but all copies of a connection must see that it has been closed.
+  # Objects created otherwise get their own environment from `initialize()`.
   state <- new.env(parent = emptyenv())
   # The DuckDB connection that executes the SQL, `NULL` after disconnecting
   state$store <- store
@@ -41,10 +42,24 @@ kazam_store <- function(conn) {
   conn@state$store
 }
 
-# Gives every new object its own state, also with a bare `new("KazamConnection")`:
-# without this method, all such objects would share the prototype's environment
-setMethod("initialize", "KazamConnection", function(.Object, ..., state = new.env(parent = emptyenv())) {
-  callNextMethod(.Object, ..., state = state)
+# Without an `initialize()` method, all objects created with `new()`
+# would share the environment of the class prototype.
+# Replaces only that environment:
+# an object that is initialized again, or copied with `new(class, object)`,
+# keeps its state, and so stays linked to the original.
+# Shared by KazamConnection, KazamResult, and KazamResultArrow.
+kazam_fresh_state <- function(object) {
+  prototype <- methods::getClass(class(object))@prototype
+  if (identical(object@state, attr(prototype, "state"))) {
+    object@state <- new.env(parent = emptyenv())
+  }
+  object
+}
+
+# Gives every new object its own state, also with a bare `new("KazamConnection")`,
+# and keeps the state of an object that is initialized again
+setMethod("initialize", "KazamConnection", function(.Object, ...) {
+  kazam_fresh_state(callNextMethod(.Object, ...))
 })
 
 #' @export
