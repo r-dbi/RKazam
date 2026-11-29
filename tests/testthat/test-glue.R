@@ -317,3 +317,16 @@ test_that("glue_column_class() follows the `bigint` argument", {
   expect_identical(glue_column_class("BLOB"), "list")
   expect_error(glue_column_class("FOO"), "Unknown column type")
 })
+
+test_that("glue_row_count() counts fetched rows until the result is cleared", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  res <- dbSendQuery(con, "SELECT 1 AS a UNION ALL SELECT 2")
+  expect_identical(glue_row_count(res), 0L)
+  dbFetch(res, n = 1)
+  expect_identical(glue_row_count(res), 1L)
+  dbFetch(res)
+  expect_identical(DBI::dbGetRowCount(res), 2L)
+  dbClearResult(res)
+  expect_error(glue_row_count(res), "cleared")
+})

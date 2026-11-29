@@ -241,6 +241,17 @@ glue_has_completed <- function(res) {
   kazam_client_has_completed(stmt)
 }
 
+# The row count of a result is the number of rows fetched from it so far,
+# which the client handle keeps track of.
+# A cleared result has no handle any more, so this fails, as the DBI spec asks.
+glue_row_count <- function(res) {
+  stmt <- res@state$statement
+  if (is.null(stmt)) {
+    stop("The result has been cleared.", call. = FALSE)
+  }
+  kazam_client_row_count(stmt)
+}
+
 # The statement of a result is the SQL text its client statement handle was prepared from.
 # A cleared result has no handle any more, so this fails, as the DBI spec asks.
 glue_get_statement <- function(res) {
