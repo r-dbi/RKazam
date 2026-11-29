@@ -14,8 +14,8 @@
 %   R/dbGetStatement_ResultArrow.R, R/dbHasCompleted_Result.R,
 %   R/dbHasCompleted_ResultArrow.R, R/dbIsValid_Connection.R,
 %   R/dbIsValid_Driver.R, R/dbIsValid_Result.R, R/dbIsValid_ResultArrow.R,
-%   R/dbListFields_Connection_character.R, R/dbListTables_Connection.R,
-%   R/dbQuoteIdentifier_Connection_character.R,
+%   R/dbListFields_Connection_character.R, R/dbListObjects_Connection.R,
+%   R/dbListTables_Connection.R, R/dbQuoteIdentifier_Connection_character.R,
 %   R/dbQuoteString_Connection_character.R,
 %   R/dbRemoveTable_Connection_character.R, R/dbRollback_Connection.R,
 %   R/dbSendQueryArrow_Connection.R, R/dbSendQuery_Connection_character.R,
@@ -95,6 +95,8 @@
 \alias{dbIsValid,KazamResultArrow-method}
 \alias{dbListFields_KazamConnection_character}
 \alias{dbListFields,KazamConnection,character-method}
+\alias{dbListObjects_KazamConnection}
+\alias{dbListObjects,KazamConnection-method}
 \alias{dbListTables_KazamConnection}
 \alias{dbListTables,KazamConnection-method}
 \alias{dbQuoteIdentifier_KazamConnection_character}
@@ -193,6 +195,8 @@
 
 \S4method{dbListFields}{KazamConnection,character}(conn, name, ...)
 
+\S4method{dbListObjects}{KazamConnection}(conn, prefix = NULL, ...)
+
 \S4method{dbListTables}{KazamConnection}(conn, ...)
 
 \S4method{dbQuoteIdentifier}{KazamConnection,character}(conn, x, ...)
@@ -265,6 +269,10 @@ e.g. \code{SQL('"my_schema"."table_name"')}
 \item{n}{maximum number of records to retrieve per fetch.
 Use \code{n = -1} or \code{n = Inf} to retrieve all pending records.
 Some implementations may recognize other special values.}
+
+\item{prefix}{A fully qualified path in the database's namespace, or \code{NULL}.
+This argument will be processed with \code{\link[DBI:dbUnquoteIdentifier]{dbUnquoteIdentifier()}}.
+If given the method will return all objects accessible through this prefix.}
 
 \item{x}{A character vector, \link[DBI]{SQL} or \link[DBI]{Id} object to quote as identifier.}
 

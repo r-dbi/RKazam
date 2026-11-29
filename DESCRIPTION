@@ -70,6 +70,7 @@ Collate:
     'dbIsValid_Result.R'
     'dbIsValid_ResultArrow.R'
     'dbListFields_Connection_character.R'
+    'dbListObjects_Connection.R'
     'dbListTables_Connection.R'
     'dbQuoteIdentifier_Connection_character.R'
     'dbQuoteString_Connection_character.R'
