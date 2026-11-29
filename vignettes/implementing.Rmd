@@ -51,7 +51,7 @@ where the DBI package talks to a client library, and the client library talks to
    They never touch the client or the server directly.
 2. **Glue** (`R/glue.R`, since step 2):
    the bridge between DBI objects and the client.
-   It creates and holds the state of connections, and later of results, in environments,
+   It creates and holds the state of connections and results in environments,
    because S4 objects are copied on modification,
    but all copies of a connection must see that it has been closed.
    It will convert between the conventions of R and DBI and those of the client:
@@ -212,3 +212,10 @@ Fix the first failure in a run before looking at the others.
    which asks the client for the server version with the new `kazam_client_server_version()` and the server's new `server_version` request,
    and takes the database name from the client handle; `username`, `host`, and `port` do not apply in process and are `NA`.
    DBItest's `get_info_connection` now runs and passes; no skip args change.
+10. [#149](https://github.com/r-dbi/RKazam/pull/149):
+   implement `dbSendQuery()` through `glue_send_query()`, which keeps a statement handle in the new state environment of the result
+   and closes a previously open result with a warning.
+   The client prepares, executes, and finalizes statements with `kazam_client_prepare()`, `kazam_client_execute()`, and `kazam_client_finalize()`;
+   the server gains its SQL engine, a tokenizer, a recursive-descent parser, and an evaluator for SELECT, and keeps results as a cursor for `dbFetch()`.
+   Tweaks now describe the literal syntax and placeholders;
+   skip args are added, with TODO comments, for tests that also need `dbClearResult()`, `dbExistsTable()`, `dbWriteTable()`, or `dbSendStatement()`.
