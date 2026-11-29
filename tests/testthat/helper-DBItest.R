@@ -1,18 +1,13 @@
 if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
   Kazam(),
-  list(),
+  # A file, not an in-memory database:
+  # several tests check that a table is visible from a second connection.
+  list(dbname = tempfile("DBItest", fileext = ".sqlite")),
   tweaks = suppressWarnings(DBItest::tweaks(
     dbitest_version = "1.9.0"
   )),
   name = "RKazam",
   default_skip = c(
-    # TODO: Remove when dbDisconnect() is implemented
-    "can_disconnect",
-    "disconnect_closed_connection",
-    "disconnect_invalid_connection",
-    # TODO: Remove when dbIsValid() is implemented
-    "is_valid_connection",
-    "is_valid_stale_connection",
     # TODO: Understand why test fails in R < 3.6
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest

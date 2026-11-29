@@ -117,7 +117,12 @@
 
 \S4method{dbCommit}{KazamConnection}(conn, ...)
 
-\S4method{dbConnect}{KazamDriver}(drv, ...)
+\S4method{dbConnect}{KazamDriver}(
+  drv,
+  dbname = ":memory:",
+  ...,
+  bigint = c("integer64", "integer", "numeric", "character")
+)
 
 \S4method{dbDataType}{KazamConnection,ANY}(dbObj, obj, ...)
 
@@ -220,6 +225,12 @@ For \code{dbBindArrow()}, values as a nanoarrow stream, with one column per quer
 
 \item{drv}{An object that inherits from \link[DBI:DBIDriver-class]{DBI::DBIDriver},
 or an existing \link[DBI:DBIConnection-class]{DBI::DBIConnection} object (in order to clone an existing connection).}
+
+\item{dbname}{The path to the database file,
+or \code{":memory:"} (the default) for an in-memory database
+that lives as long as the connection.}
+
+\item{bigint}{How to return 64-bit integers, see \code{\link[DBI:dbConnect]{DBI::dbConnect()}}.}
 
 \item{dbObj}{A object inheriting from \link[DBI:DBIDriver-class]{DBI::DBIDriver}
 or \link[DBI:DBIConnection-class]{DBI::DBIConnection}}
