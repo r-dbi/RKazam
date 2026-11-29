@@ -185,9 +185,8 @@ test_that("the `bigint` argument decides how 64-bit integers are returned", {
     fetch_bigint("integer", "SELECT CAST(3 AS BIGINT) AS a"),
     3L
   )
-  expect_warning(
-    out <- fetch_bigint("integer", "SELECT CAST(3000000000 AS BIGINT) AS a"),
-    "become NA"
+  expect_silent(
+    out <- fetch_bigint("integer", "SELECT CAST(3000000000 AS BIGINT) AS a")
   )
   expect_identical(out, NA_integer_)
   expect_silent(fetch_bigint("integer", "SELECT CAST(NULL AS BIGINT) AS a"))

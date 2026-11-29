@@ -189,7 +189,7 @@ glue_fetch <- function(res, n) {
 # | `bigint`    | R type                                        |
 # |-------------|-----------------------------------------------|
 # | "numeric"   | numeric (the default), warns if not exact     |
-# | "integer"   | integer, NA for values out of range           |
+# | "integer"   | integer, silently NA for values out of range  |
 # | "integer64" | integer64 from the bit64 package              |
 # | "character" | character, the decimal representation         |
 glue_column <- function(type, x, bigint = "numeric") {
@@ -219,18 +219,10 @@ glue_bigint <- function(x, bigint) {
       }
       x
     },
-    integer = {
-      # Values outside the range of R's 32-bit integers become NA,
-      # which must not pass unnoticed.
-      out <- suppressWarnings(as.integer(x))
-      if (any(is.na(out) & !is.na(x))) {
-        warning(
-          "Values of 64-bit integers out of the range of integer become NA.",
-          call. = FALSE
-        )
-      }
-      out
-    },
+    # Values outside the range of R's 32-bit integers become NA.
+    # DBI asks for this to happen silently:
+    # whoever chooses "integer" accepts the overflow.
+    integer = suppressWarnings(as.integer(x)),
     integer64 = bit64::as.integer64(x),
     character = ifelse(
       is.na(x),
