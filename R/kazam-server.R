@@ -1738,10 +1738,10 @@ kazam_sql_eval_case <- function(expr, ctx) {
 # Tables are stored as relations (see "SQL: values" above), by name,
 # in an environment: a database's `tables` for tables that all sessions share,
 # a session's `temp_tables` for temporary tables that only the session sees.
-# Names are matched like column names: exactly, or else regardless of case,
-# so that an unquoted name finds a table created as "Name" or NAME.
+# Table names are case-insensitive, as in duckdb, quoted or not:
+# "Name", NAME, and name all find the same table.
 # CREATE TABLE refuses a name that differs from an existing one only in case,
-# as duckdb does, so a name never matches more than one table of a scope.
+# so a name matches at most one table of a scope.
 # A relation is an ordinary R list: replacing the stored table
 # does not change a copy that the result of an earlier query still holds.
 
@@ -1755,7 +1755,9 @@ kazam_server_table_scopes <- function(session, temporary = FALSE) {
   Filter(is.environment, scopes)
 }
 
-# The name under which an environment stores the table, or NULL.
+# The name under which one scope stores the table, or NULL.
+# Within a scope, the names are compared regardless of case;
+# an exact match is tried first only because it is the cheapest lookup.
 kazam_server_table_key <- function(tables, name) {
   if (!nzchar(name)) {
     return(NULL)
@@ -1773,6 +1775,9 @@ kazam_server_table_key <- function(tables, name) {
 
 # Where the table is stored: the environment and the name in it,
 # or NULL if there is no such table.
+# The scopes are searched in order, each regardless of case,
+# so a temporary table shadows a shared table whose name differs only in case,
+# even if the shared one matches the name exactly.
 kazam_server_locate_table <- function(session, name, temporary = FALSE) {
   for (tables in kazam_server_table_scopes(session, temporary)) {
     key <- kazam_server_table_key(tables, name)
