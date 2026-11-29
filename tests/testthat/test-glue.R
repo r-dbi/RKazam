@@ -465,3 +465,26 @@ test_that("dbListTables() lists tables, also temporary ones", {
   on.exit()
   expect_error(dbListTables(con), "closed")
 })
+
+test_that("dbExistsTable() accepts plain, quoted, and Id names", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  expect_false(dbExistsTable(con, "My Table"))
+  dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+  expect_true(dbExistsTable(con, "My Table"))
+  expect_true(dbExistsTable(con, dbQuoteIdentifier(con, "My Table")))
+  expect_true(dbExistsTable(con, Id(table = "My Table")))
+  expect_error(dbExistsTable(con, Id(schema = "s", table = "My Table")), "schemas")
+  expect_error(dbExistsTable(con, c("a", "b")), "single")
+  dbDisconnect(con)
+  on.exit()
+  expect_error(dbExistsTable(con, "My Table"), "closed")
+})
+
+test_that("dbWriteTable(append = TRUE) creates a missing table", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbWriteTable(con, "t", data.frame(a = 1:2), append = TRUE)
+  dbWriteTable(con, "t", data.frame(a = 3L), append = TRUE)
+  expect_identical(dbReadTable(con, "t"), data.frame(a = 1:3))
+})

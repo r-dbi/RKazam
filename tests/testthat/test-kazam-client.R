@@ -256,3 +256,15 @@ test_that("kazam_client_tables() lists the tables of the connection", {
   kazam_client_disconnect(con)
   expect_error(kazam_client_tables(con), "not open")
 })
+
+test_that("kazam_client_table_exists() asks the server about a table", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  expect_false(kazam_client_table_exists(con, "t"))
+  stmt <- kazam_client_prepare(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  kazam_client_execute(stmt)
+  kazam_client_finalize(stmt)
+  expect_true(kazam_client_table_exists(con, "T"))
+  kazam_client_disconnect(con)
+  expect_error(kazam_client_table_exists(con, "t"), "not open")
+})
