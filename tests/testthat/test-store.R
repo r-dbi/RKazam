@@ -2,7 +2,9 @@ test_that("connections to a relative path share one database", {
   withr::local_dir(withr::local_tempdir())
 
   con1 <- DBI::dbConnect(Kazam(), "rel.duckdb")
+  withr::defer(if (DBI::dbIsValid(con1)) DBI::dbDisconnect(con1))
   con2 <- DBI::dbConnect(Kazam(), "rel.duckdb")
+  withr::defer(if (DBI::dbIsValid(con2)) DBI::dbDisconnect(con2))
   DBI::dbWriteTable(con1, "t", data.frame(a = 1L))
   expect_true(DBI::dbExistsTable(con2, "t"))
 
@@ -14,8 +16,8 @@ test_that("connections to a relative path share one database", {
 
   # The file is closed and can be opened again
   con3 <- DBI::dbConnect(Kazam(), "rel.duckdb")
+  withr::defer(if (DBI::dbIsValid(con3)) DBI::dbDisconnect(con3))
   expect_true(DBI::dbExistsTable(con3, "t"))
-  DBI::dbDisconnect(con3)
 })
 
 test_that("a symbolic link and its target share one database", {
