@@ -63,6 +63,13 @@ glue_connect <- function(dbname) {
   state
 }
 
+# A connection is valid while its client handle is open.
+# A connection object created with a bare `new()` has no client handle at all.
+glue_connection_is_valid <- function(conn) {
+  client <- conn@state$client
+  !is.null(client) && kazam_client_is_open(client)
+}
+
 # Data types ------------------------------------------------------------------
 
 # Maps an R object to the name of a Kazam SQL type.

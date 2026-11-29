@@ -41,6 +41,13 @@ kazam_client_types <- function() {
 
 # Connections ------------------------------------------------------------------
 
+# The connections that this R process has opened, keyed by session id.
+# A real client holds a socket or a file handle for each connection,
+# which belongs to the process that opened it.
+# A handle that is saved to a file and restored, or sent to another process,
+# is a copy without that socket: it is not the handle registered here.
+kazam_client_sockets <- new.env(parent = emptyenv())
+
 # Like PQconnectdb() in libpq or sqlite3_open() in SQLite,
 # connecting returns a handle that later calls pass back to the client.
 # The server opens a session for the connection and replies with its id,
@@ -57,5 +64,22 @@ kazam_client_connect <- function(dbname) {
   con$dbname <- dbname
   con$session <- reply$session
   class(con) <- "kazam_connection"
+  assign(con$session, con, envir = kazam_client_sockets)
   con
+}
+
+# Like PQstatus() in libpq, tells whether a connection handle can be used.
+# The client first checks locally that the handle is the one it opened,
+# then asks the server whether the session is still alive,
+# because the server may have ended it.
+kazam_client_is_open <- function(con) {
+  session <- con$session
+  if (!is.character(session) || length(session) != 1) {
+    return(FALSE)
+  }
+  registered <- get0(session, envir = kazam_client_sockets, inherits = FALSE)
+  if (!identical(registered, con)) {
+    return(FALSE)
+  }
+  kazam_client_request(session, list(op = "session_status"))$open
 }
