@@ -186,3 +186,7 @@ Fix the first failure in a run before looking at the others.
    The new server layer `R/kazam-server.R` defines these types in one place, `kazam_server_types`,
    and the client asks for their names through the wire function `kazam_server_request()`, the first request of the protocol.
    DBItest's `data_type_driver` now runs and passes; no skip args change.
+5. [#144](https://github.com/r-dbi/RKazam/pull/144):
+   implement `dbDataType()` for the connection through the same `glue_data_type()`,
+   because the SQL types do not depend on a connection, which does not hold a client handle yet.
+   DBItest's `data_type_connection` now runs and passes; no skip args change.
