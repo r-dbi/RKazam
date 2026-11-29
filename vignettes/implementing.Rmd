@@ -56,7 +56,7 @@ where the DBI package talks to a client library, and the client library talks to
    It will convert between the conventions of R and DBI and those of the client:
    data frames, types, parameter lists, and Arrow data.
    Its functions will be named `glue_<verb>()`, for example `glue_connect()` or `glue_fetch()`.
-3. **Client** (`R/kazam-client.R`, planned):
+3. **Client** (`R/kazam-client.R`, since step 3):
    the "database client library", with an API modeled on libpq, SQLite, or the Python DB-API.
    It will work with handles and verbs, such as `kazam_client_connect()`, `kazam_client_prepare()`,
    `kazam_client_bind()`, `kazam_client_execute()`, `kazam_client_fetch()`, and `kazam_client_finalize()`.
@@ -85,9 +85,10 @@ The tests live in two files:
   the driver, the arguments for `dbConnect()`, the tweaks, and the tests skipped by default.
 - `tests/testthat/test-DBItest.R` runs all tests with `DBItest::test_all()`.
 
-Unit tests for the glue live in `tests/testthat/test-glue.R`.
-Those for the client and the server will live in their own files next to these,
-added together with the layers they test.
+Unit tests for the glue live in `tests/testthat/test-glue.R`,
+and those for the client in `tests/testthat/test-kazam-client.R`.
+Those for the server will live in their own file next to these,
+added together with the server.
 
 
 ### Stubs
@@ -175,3 +176,7 @@ Fix the first failure in a run before looking at the others.
    implement `dbIsValid()` for the driver through `glue_driver_is_valid()` in the new glue layer `R/glue.R`,
    which returns `TRUE` because a driver holds no resources.
    DBItest does not check this, so a unit test in `test-glue.R` covers it; no skip args change.
+3. [#142](https://github.com/r-dbi/RKazam/pull/142):
+   implement `dbGetInfo()` for the driver through `glue_driver_info()`,
+   which combines the package version with the version that the new client layer `R/kazam-client.R` reports through `kazam_client_version()`.
+   DBItest's `get_info_driver` now runs and passes; no skip args change.
