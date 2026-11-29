@@ -151,3 +151,24 @@ test_that("a statement handle knows its SQL until finalized", {
   kazam_client_finalize(stmt)
   expect_error(kazam_client_sql(stmt), "finalized")
 })
+
+test_that("the client describes the columns of an executed statement", {
+  con <- kazam_client_connect(":memory:")
+  stmt <- kazam_client_prepare(con, "SELECT 1 AS a, 'x' AS a, 1.5")
+  kazam_client_execute(stmt)
+  columns <- kazam_client_columns(stmt)
+  expect_identical(columns$names, c("a", "a", "1.5"))
+  expect_identical(columns$types, c("INTEGER", "VARCHAR", "DOUBLE"))
+
+  kazam_client_finalize(stmt)
+  expect_error(kazam_client_columns(stmt), "finalized")
+  kazam_client_disconnect(con)
+})
+
+test_that("an unexecuted statement has no column description", {
+  con <- kazam_client_connect(":memory:")
+  stmt <- kazam_client_prepare(con, "SELECT ? AS a")
+  expect_error(kazam_client_columns(stmt), "not been executed")
+  kazam_client_finalize(stmt)
+  kazam_client_disconnect(con)
+})

@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbColumnInfo
 #' @usage NULL
 dbColumnInfo_KazamResult <- function(res, ...) {
-  testthat::skip("Not yet implemented: dbColumnInfo(Result)")
+  glue_column_info(res)
 }
 #' @rdname DBI
 #' @export

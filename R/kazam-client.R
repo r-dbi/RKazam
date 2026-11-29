@@ -197,6 +197,23 @@ kazam_client_has_completed <- function(stmt) {
   stmt$completed
 }
 
+# Like PQfname() and PQftype() in libpq, sqlite3_column_name() and
+# sqlite3_column_decltype() in SQLite, or a cursor's `description` in DB-API drivers,
+# describes the columns of an executed statement: their names and SQL types.
+# Executing stored the description that the server sent with its reply,
+# so no round trip is needed.
+# Names come from the server as they are, including duplicates;
+# the client does not change them.
+kazam_client_columns <- function(stmt) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  if (is.null(stmt$columns)) {
+    stop("The statement has not been executed.", call. = FALSE)
+  }
+  list(names = stmt$columns$names, types = stmt$columns$types)
+}
+
 # Like sqlite3_sql() in SQLite or a cursor's `query` attribute in DB-API drivers,
 # returns the SQL text the statement was prepared from.
 # The handle remembers it, so no round trip is needed;
