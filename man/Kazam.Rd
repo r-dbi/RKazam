@@ -7,11 +7,14 @@
 Kazam()
 }
 \description{
-TBD.
+Creates a driver object for use with \code{\link[DBI:dbConnect]{DBI::dbConnect()}}.
+The data is stored in a DuckDB database, see the \code{dbname} argument
+of the \link[=DBI]{dbConnect()} method.
 }
 \examples{
-\dontrun{
-#' library(DBI)
-RKazam::Kazam()
-}
+library(DBI)
+con <- dbConnect(RKazam::Kazam())
+dbWriteTable(con, "mtcars", mtcars)
+dbGetQuery(con, "SELECT * FROM mtcars WHERE cyl = 4")
+dbDisconnect(con)
 }

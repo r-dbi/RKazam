@@ -6,20 +6,27 @@ Authors@R: c(
            comment = c(ORCID = "0000-0002-1416-3412")),
     person("R Consortium", role = "fnd")
   )
-Description: A dummy DBI back end that provides access to a hypothetical
-    data source named "Kazam", intended to be used as boilerplate for
-    implementing DBI back ends from scratch.
+Description: A minimal DBI back end that provides access to a hypothetical
+    data source named "Kazam", stored in a DuckDB database, intended to be
+    used as boilerplate for implementing DBI back ends from scratch.
 License: CC0
 URL: https://rkazam.r-dbi.org, https://github.com/r-dbi/RKazam
 Depends: 
-    R (>= 3.0.0)
+    R (>= 4.2.0)
 Imports: 
+    bit64,
     DBI (>= 1.2.0),
-    methods,
-    testthat
+    duckdb,
+    methods
 Suggests: 
     covr,
-    DBItest (>= 1.8.2)
+    DBItest (>= 1.8.2),
+    knitr,
+    rmarkdown,
+    testthat,
+    withr
+VignetteBuilder: 
+    knitr
 Remotes: 
     r-dbi/DBI
 Config/autostyle/scope: line_breaks
@@ -34,7 +41,7 @@ Collate:
     'Connection.R'
     'Result.R'
     'ResultArrow.R'
-    'dbAppendTable_Connection_character_data.frame.R'
+    'data-type.R'
     'dbBegin_Connection.R'
     'dbBindArrow_ResultArrow.R'
     'dbBind_Result.R'
@@ -84,3 +91,6 @@ Collate:
     'show_Driver.R'
     'show_Result.R'
     'show_ResultArrow.R'
+    'store.R'
+    'tables.R'
+    'transactions.R'

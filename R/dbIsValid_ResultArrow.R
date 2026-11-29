@@ -2,7 +2,8 @@
 #' @inheritParams DBI::dbIsValid
 #' @usage NULL
 dbIsValid_KazamResultArrow <- function(dbObj, ...) {
-  testthat::skip("Not yet implemented: dbIsValid(ResultArrow)")
+  inner <- dbObj@state$inner
+  !is.null(inner) && DBI::dbIsValid(inner)
 }
 #' @rdname DBI
 #' @export

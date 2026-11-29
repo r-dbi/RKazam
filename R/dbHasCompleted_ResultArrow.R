@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbHasCompleted
 #' @usage NULL
 dbHasCompleted_KazamResultArrow <- function(res, ...) {
-  testthat::skip("Not yet implemented: dbHasCompleted(ResultArrow)")
+  DBI::dbHasCompleted(kazam_inner(res))
 }
 #' @rdname DBI
 #' @export

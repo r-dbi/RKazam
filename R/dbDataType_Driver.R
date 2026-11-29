@@ -2,11 +2,9 @@
 #' @inheritParams DBI::dbDataType
 #' @usage NULL
 dbDataType_KazamDriver <- function(dbObj, obj, ...) {
-  # Optional: Can remove this if all data types conform to SQL-92
-  tryCatch(
-    callNextMethod(...),
-    error = function(e) testthat::skip("Not yet implemented: dbDataType(Driver)")
-  )
+  # The default method in DBI returns SQL-92 types,
+  # we return the types that the DuckDB store understands.
+  kazam_data_type(obj)
 }
 #' @rdname DBI
 #' @export

@@ -2,7 +2,8 @@
 #' @inheritParams DBI::dbGetRowCount
 #' @usage NULL
 dbGetRowCount_KazamResultArrow <- function(res, ...) {
-  testthat::skip("Not yet implemented: dbGetRowCount(ResultArrow)")
+  # Arrow data is fetched by the store, which counts the rows
+  DBI::dbGetRowCount(kazam_inner(res))
 }
 #' @rdname DBI
 #' @export

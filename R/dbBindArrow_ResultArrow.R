@@ -2,8 +2,9 @@
 #' @inheritParams DBI::dbBindArrow
 #' @usage NULL
 dbBindArrow_KazamResultArrow <- function(res, params, ...) {
-  # TODO: Implement
-  testthat::skip("Not yet implemented: dbBindArrow(ResultArrow)")
+  # `params` is an Arrow stream, which the store understands natively
+  DBI::dbBindArrow(kazam_inner(res), params)
+  invisible(res)
 }
 #' @rdname DBI
 #' @export

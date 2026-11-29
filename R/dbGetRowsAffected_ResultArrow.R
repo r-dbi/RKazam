@@ -2,7 +2,9 @@
 #' @inheritParams DBI::dbGetRowsAffected
 #' @usage NULL
 dbGetRowsAffected_KazamResultArrow <- function(res, ...) {
-  testthat::skip("Not yet implemented: dbGetRowsAffected(ResultArrow)")
+  kazam_inner(res)
+  # Arrow results come from queries, which never affect rows
+  0L
 }
 #' @rdname DBI
 #' @export

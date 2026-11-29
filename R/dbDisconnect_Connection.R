@@ -4,9 +4,14 @@
 dbDisconnect_KazamConnection <- function(conn, ...) {
   if (!dbIsValid(conn)) {
     warning("Connection already closed.", call. = FALSE)
+    return(invisible(TRUE))
   }
 
-  # TODO: Free resources
+  # Failure to clear a result set is reported here
+  kazam_clear_open_result(conn, "There is an open result set, clearing it.")
+
+  kazam_store_close(conn@key, conn@state$store)
+  conn@state$store <- NULL
   invisible(TRUE)
 }
 #' @rdname DBI

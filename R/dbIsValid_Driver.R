@@ -2,7 +2,8 @@
 #' @inheritParams DBI::dbIsValid
 #' @usage NULL
 dbIsValid_KazamDriver <- function(dbObj, ...) {
-  testthat::skip("Not yet implemented: dbIsValid(Driver)")
+  # The driver holds no resources, it is always valid.
+  TRUE
 }
 #' @rdname DBI
 #' @export

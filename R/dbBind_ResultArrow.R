@@ -2,7 +2,9 @@
 #' @inheritParams DBI::dbBind
 #' @usage NULL
 dbBind_KazamResultArrow <- function(res, params, ...) {
-  testthat::skip("Not yet implemented: dbBind(ResultArrow)")
+  inner <- kazam_inner(res)
+  DBI::dbBind(inner, kazam_bind_params(params))
+  invisible(res)
 }
 #' @rdname DBI
 #' @export

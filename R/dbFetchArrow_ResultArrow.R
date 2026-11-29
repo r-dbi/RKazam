@@ -2,8 +2,8 @@
 #' @inheritParams DBI::dbFetch
 #' @usage NULL
 dbFetchArrow_KazamResultArrow <- function(res, ...) {
-  # TODO: Implement as needed, or remove (default DBI implementation exists)
-  testthat::skip("Not yet implemented: dbFetchArrow(ResultArrow)")
+  # A stream of all remaining rows, straight from the store
+  DBI::dbFetchArrow(kazam_inner(res))
 }
 #' @rdname DBI
 #' @export

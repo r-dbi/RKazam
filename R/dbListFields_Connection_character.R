@@ -2,7 +2,11 @@
 #' @inheritParams DBI::dbListFields
 #' @usage NULL
 dbListFields_KazamConnection_character <- function(conn, name, ...) {
-  testthat::skip("Not yet implemented: dbListFields(Connection, character)")
+  kazam_table_name(conn, name)
+  # A query that returns no rows still has columns.
+  # It fails for a table that doesn't exist.
+  sql <- paste0("SELECT * FROM ", dbQuoteIdentifier(conn, name), " WHERE 0 = 1")
+  names(dbGetQuery(conn, sql))
 }
 #' @rdname DBI
 #' @export

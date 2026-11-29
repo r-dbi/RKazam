@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbCommit
 #' @usage NULL
 dbCommit_KazamConnection <- function(conn, ...) {
-  testthat::skip("Not yet implemented: dbCommit(Connection)")
+  kazam_transaction(conn, "COMMIT", expect_open = TRUE, in_transaction = FALSE)
 }
 #' @rdname DBI
 #' @export

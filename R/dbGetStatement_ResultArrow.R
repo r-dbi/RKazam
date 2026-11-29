@@ -2,7 +2,8 @@
 #' @inheritParams DBI::dbGetStatement
 #' @usage NULL
 dbGetStatement_KazamResultArrow <- function(res, ...) {
-  testthat::skip("Not yet implemented: dbGetStatement(ResultArrow)")
+  kazam_inner(res)
+  res@statement
 }
 #' @rdname DBI
 #' @export

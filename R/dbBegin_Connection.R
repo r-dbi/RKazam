@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbBegin
 #' @usage NULL
 dbBegin_KazamConnection <- function(conn, ...) {
-  testthat::skip("Not yet implemented: dbBegin(Connection)")
+  kazam_transaction(conn, "BEGIN TRANSACTION", expect_open = FALSE, in_transaction = TRUE)
 }
 #' @rdname DBI
 #' @export

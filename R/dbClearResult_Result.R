@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbClearResult
 #' @usage NULL
 dbClearResult_KazamResult <- function(res, ...) {
-  testthat::skip("Not yet implemented: dbClearResult(Result)")
+  kazam_clear(res)
 }
 #' @rdname DBI
 #' @export

@@ -7,8 +7,7 @@
 #' @rdname DBI
 #' @usage NULL
 dbQuoteIdentifier_KazamConnection_SQL <- function(conn, x, ...) {
-  # Optional
-  getMethod("dbQuoteIdentifier", c("DBIConnection", "SQL"), asNamespace("DBI"))(conn, x, ...)
+  x
 }
 #' @rdname DBI
 #' @export
@@ -17,8 +16,7 @@ setMethod("dbQuoteIdentifier", c("KazamConnection", "SQL"), dbQuoteIdentifier_Ka
 #' @rdname DBI
 #' @usage NULL
 dbQuoteString_KazamConnection_SQL <- function(conn, x, ...) {
-  # Optional
-  getMethod("dbQuoteString", c("DBIConnection", "SQL"), asNamespace("DBI"))(conn, x, ...)
+  x
 }
 #' @rdname DBI
 #' @export

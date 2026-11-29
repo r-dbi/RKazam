@@ -17,7 +17,9 @@
 #' @usage NULL
 dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value, overwrite = FALSE, append = FALSE, ...,
                                                               field.types = NULL, row.names = NULL, temporary = FALSE) {
-  # TODO: Implement better ingestion
+  # Creates the table with dbCreateTable() and inserts the rows with dbAppendTable(),
+  # which binds them as parameters.
+  # A back end with a bulk loading API would use that instead.
   if (is.null(row.names)) row.names <- FALSE
   if ((!is.logical(row.names) && !is.character(row.names)) || length(row.names) != 1L) {
     stop("`row.names` must be a logical scalar or a string")
@@ -41,38 +43,66 @@ dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value,
     stop("Cannot specify `field.types` with `append = TRUE`")
   }
 
-  if (overwrite) {
-    tryCatch(
-      dbRemoveTable(conn, name),
-      error = function(e) {}
-    )
-  }
-
-  value <- sqlRownamesToColumn(value, row.names)
-
-  if (!append || overwrite) {
-    if (is.null(field.types)) {
-      combined_field_types <- lapply(value, dbDataType, dbObj = conn)
-    } else {
-      combined_field_types <- rep("", length(value))
-      names(combined_field_types) <- names(value)
-      field_types_idx <- match(names(field.types), names(combined_field_types))
-      stopifnot(!any(is.na(field_types_idx)))
-      combined_field_types[field_types_idx] <- field.types
-      values_idx <- setdiff(seq_along(value), field_types_idx)
-      combined_field_types[values_idx] <- lapply(value[values_idx], dbDataType, dbObj = conn)
+  write <- function() {
+    if (overwrite) {
+      # Only a missing table is fine, any other error is passed on
+      dbRemoveTable(conn, name, temporary = temporary, fail_if_missing = FALSE)
     }
 
-    dbCreateTable(
-      conn = conn,
-      name = name,
-      fields = combined_field_types,
-      temporary = temporary
-    )
+    value <- sqlRownamesToColumn(value, row.names)
+    # Factors are written as strings without the warning that dbBind() gives
+    is_factor <- vapply(value, is.factor, logical(1))
+    value[is_factor] <- lapply(value[is_factor], as.character)
+
+    # Appending to a table that doesn't exist creates it
+    if (!append || overwrite || !dbExistsTable(conn, name)) {
+      if (is.null(field.types)) {
+        combined_field_types <- lapply(value, dbDataType, dbObj = conn)
+      } else {
+        combined_field_types <- rep("", length(value))
+        names(combined_field_types) <- names(value)
+        field_types_idx <- match(names(field.types), names(combined_field_types))
+        stopifnot(!any(is.na(field_types_idx)))
+        combined_field_types[field_types_idx] <- field.types
+        values_idx <- setdiff(seq_along(value), field_types_idx)
+        combined_field_types[values_idx] <- lapply(value[values_idx], dbDataType, dbObj = conn)
+      }
+
+      dbCreateTable(
+        conn = conn,
+        name = name,
+        fields = combined_field_types,
+        temporary = temporary
+      )
+    }
+
+    if (nrow(value) > 0) {
+      dbAppendTable(conn, name, value)
+    }
   }
 
-  if (nrow(value) > 0) {
-    dbAppendTable(conn, name, value)
+  # Dropping, creating, and filling the table happen together or not at all.
+  # Inside a transaction of the caller, the caller decides.
+  if (conn@state$in_transaction) {
+    write()
+  } else {
+    # Not dbWithTransaction(), which rolls back only on errors:
+    # on.exit() also rolls back when a handler for a warning ends the call early.
+    # The handler is registered before the transaction begins,
+    # so that an interrupt in between can't leave it open.
+    # It acts only on a transaction that is still open.
+    committed <- FALSE
+    on.exit(
+      if (!committed && dbIsValid(conn) && conn@state$in_transaction) {
+        # A failing rollback must not mask the error that caused it
+        tryCatch(dbRollback(conn), error = function(e) NULL)
+      },
+      add = TRUE
+    )
+    dbBegin(conn)
+    write()
+    dbCommit(conn)
+    committed <- TRUE
   }
 
   invisible(TRUE)

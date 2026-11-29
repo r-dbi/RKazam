@@ -3,7 +3,11 @@
 #' @usage NULL
 show_KazamResult <- function(object) {
   cat("<KazamResult>\n")
-  # TODO: Print more details
+  if (dbIsValid(object)) {
+    cat("  SQL  ", object@statement, "\n", sep = "")
+  } else {
+    cat("  CLEARED\n")
+  }
 }
 #' @rdname DBI
 #' @export

@@ -2,7 +2,9 @@
 #' @inheritParams DBI::dbGetRowCount
 #' @usage NULL
 dbGetRowCount_KazamResult <- function(res, ...) {
-  testthat::skip("Not yet implemented: dbGetRowCount(Result)")
+  kazam_inner(res)
+  # Counted by dbFetch()
+  res@state$rows_fetched
 }
 #' @rdname DBI
 #' @export

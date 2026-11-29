@@ -1,12 +1,13 @@
 #' @include Connection.R
 NULL
 
-KazamResultArrow <- function(connection, statement) {
-  # TODO: Initialize result
-  # Mutable state lives in an environment:
-  # all copies of a result must see that it has been cleared.
+KazamResultArrow <- function(connection, statement, inner) {
+  # Same layout as for KazamResult,
+  # so that the helpers kazam_inner() and kazam_clear() work for both.
   # Objects created otherwise get their own environment from `initialize()`.
   state <- new.env(parent = emptyenv())
+  # The Arrow result set of the store, `NULL` after clearing
+  state$inner <- inner
 
   new("KazamResultArrow",
     connection = connection,
