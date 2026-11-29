@@ -325,7 +325,27 @@ A second round of review found more:
 - [12669c9](https://github.com/r-dbi/RKazam/commit/12669c98649bbe273b344413b7210192f5758dc0):
   the test for relative paths closes its connections also when an expectation fails.
   Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9665 ]`.
-- The last commit adds this second round to the list.
+- [505ecda](https://github.com/r-dbi/RKazam/commit/505ecda8237955bb36985771bb10617b2cb626aa)
+  adds this second round to the list.
+
+A third round of review found more:
+
+- [cc7b03c](https://github.com/r-dbi/RKazam/commit/cc7b03c6d41a913a4d48e226ef47e97acc9889ed):
+  a failing COMMIT also ends the transaction in DuckDB, but the connection kept its state "open",
+  so that every later `dbBegin()` failed, and the rollback in `dbWriteTable()` masked the original error.
+  `dbCommit()` and `dbRollback()` now close the state whether the statement succeeds or not.
+  The test replaces the function that sends transaction commands, to make COMMIT fail.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9668 ]`.
+- [cac6e96](https://github.com/r-dbi/RKazam/commit/cac6e96f497f1ef50f38fc3e1c82c37ade46d5da):
+  `dbWriteTable()` registers its rollback before `dbBegin()`, so that an interrupt in between can't leave the transaction open.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9668 ]`.
+- [5970101](https://github.com/r-dbi/RKazam/commit/59701015e6342efa3783ce5dbf4b55d6be08c259):
+  an open result set stays linked to its connection until clearing it has succeeded.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9670 ]`.
+- [6724555](https://github.com/r-dbi/RKazam/commit/6724555b6951e338768a4a37f4ccb0b0836e158d):
+  the key of a database file follows dangling symbolic links too.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9671 ]`.
+- The last commit adds this third round to the list.
 
 
 ## Remaining skips
