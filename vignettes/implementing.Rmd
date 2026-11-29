@@ -37,39 +37,41 @@ The steps are listed at the end of this article.
 
 ## Architecture
 
-The code is organized in layers,
+The code will be organized in layers,
 and each layer calls only the one below it.
-This mirrors a back end for a real database,
+At the start, only the DBI methods exist, as stubs;
+the files of the other layers are introduced by the steps that first need them.
+The layers mirror a back end for a real database,
 where the DBI package talks to a client library, and the client library talks to a server.
 
 1. **DBI methods** (`R/db*_*.R`, one file per method):
    thin methods that validate the arguments as DBI specifies them,
-   and call a function from the glue layer.
+   and, once implemented, call a function from the glue layer.
    They never touch the client or the server directly.
-2. **Glue** (`R/glue.R`):
+2. **Glue** (`R/glue.R`, planned):
    the bridge between DBI objects and the client.
-   It creates and holds the state of connections and results in environments,
+   It will create and hold the state of connections and results in environments,
    because S4 objects are copied on modification,
    but all copies of a connection must see that it has been closed.
-   It converts between the conventions of R and DBI and those of the client:
+   It will convert between the conventions of R and DBI and those of the client:
    data frames, types, parameter lists, and Arrow data.
-   Its functions are named `glue_<verb>()`, for example `glue_connect()` or `glue_fetch()`.
-3. **Client** (`R/kazam-client.R`):
+   Its functions will be named `glue_<verb>()`, for example `glue_connect()` or `glue_fetch()`.
+3. **Client** (`R/kazam-client.R`, planned):
    the "database client library", with an API modeled on libpq, SQLite, or the Python DB-API.
-   It works with handles and verbs, such as `kazam_client_connect()`, `kazam_client_prepare()`,
+   It will work with handles and verbs, such as `kazam_client_connect()`, `kazam_client_prepare()`,
    `kazam_client_bind()`, `kazam_client_execute()`, `kazam_client_fetch()`, and `kazam_client_finalize()`.
-   It knows nothing about DBI,
-   and talks to the server only through one narrow "wire" function that sends a request and returns a reply, both plain lists,
+   It will know nothing about DBI,
+   and talk to the server only through one narrow "wire" function that sends a request and returns a reply, both plain lists,
    just like a network protocol.
-4. **Server** (`R/kazam-server.R`):
-   the "database server" with a registry of databases shared by name across connections,
+4. **Server** (`R/kazam-server.R`, planned):
+   the "database server", with a registry of databases shared by name across connections,
    sessions with temporary tables and transactions,
    a tokenizer, parser, and evaluator for SQL,
    and the storage of tables as typed columns.
-5. **duckdb** (`R/duckdb.R`, second phase only):
+5. **duckdb** (`R/duckdb.R`, planned for the second phase):
    `duckdb_client_*()` functions with the same signatures and semantics as `kazam_client_*()`,
    implemented by wrapping the duckdb package.
-   The glue then calls these instead of the home-grown client.
+   The glue will then call these instead of the home-grown client.
 
 In short, the creation of environments that store connection state belongs in the glue,
 and the parsing of SQL belongs in the server.
@@ -83,7 +85,8 @@ The tests live in two files:
   the driver, the arguments for `dbConnect()`, the tweaks, and the tests skipped by default.
 - `tests/testthat/test-DBItest.R` runs all tests with `DBItest::test_all()`.
 
-Unit tests for the glue, the client, and the server live in their own files next to these.
+Unit tests for the glue, the client, and the server will live in their own files next to these,
+added together with the layers they test.
 
 
 ### Stubs
@@ -109,7 +112,7 @@ Each entry has a comment that says why:
 
 - `# TODO: Remove when dbX() is implemented` for a test that an implementation makes fail,
   but that a later step will fix;
-- a reason such as `# Kazam server: no support for ...` for a test that needs SQL that the home-grown server deliberately does not support.
+- once the server exists, a reason such as `# Kazam server: no support for ...` for a test that needs SQL that the home-grown server deliberately does not support.
 
 A step removes the entries that it makes pass.
 Tweaks, see `?DBItest::tweaks`, describe where the database legitimately differs from the default assumptions,

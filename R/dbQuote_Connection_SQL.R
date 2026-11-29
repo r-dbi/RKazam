@@ -2,7 +2,7 @@
 # These methods only resolve an ambiguity:
 # without them, both the `character` methods of this package
 # and the `SQL` methods of DBI match a call with an SQL object,
-# and methods emits a note about the choice.
+# and the methods package emits a note about the choice.
 
 #' @rdname DBI
 #' @usage NULL
