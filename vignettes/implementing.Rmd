@@ -250,3 +250,10 @@ Fix the first failure in a run before looking at the others.
 17. [#156](https://github.com/r-dbi/RKazam/pull/156):
    implement `dbGetRowCount()` for results through `glue_row_count()`, which fails once the result is cleared and otherwise asks the new client verb `kazam_client_row_count()`.
    The statement handle counts the rows as fetches deliver them, like a DB-API cursor's `rownumber`, so the server is unchanged; no skip args change.
+18. [#157](https://github.com/r-dbi/RKazam/pull/157):
+   implement `dbSendStatement()` through the same `glue_send_query()` as queries.
+   The server now stores tables as typed columns, in the database for all sessions and in the session for temporary ones,
+   and executes CREATE TABLE (also AS SELECT), INSERT (VALUES or SELECT), UPDATE, DELETE, and DROP TABLE, converting inserted values to the column types like CAST;
+   executing replies with the rows affected and an empty, completed result, so `dbFetch()` warns and returns an empty data frame.
+   The DBItest context connects to a named database so that tables are visible across connections;
+   skip args for tables move to the `dbGetRowsAffected()` and `dbExistsTable()` groups, because `dbExecute()` and the template `dbExistsTable()` still block them.
