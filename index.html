@@ -52,13 +52,30 @@
 
 <p>RKazam is an DBI-compliant interface to the hypothetical Kazam database. It is intended to be used as boilerplate for new DBI backends.</p>
 <div class="section level2">
+<h2 id="goals-and-non-goals">Goals and non-goals<a class="anchor" aria-label="anchor" href="#goals-and-non-goals"></a>
+</h2>
+<p>RKazam aims to:</p>
+<ul>
+<li>Give a new DBI backend a complete skeleton. One file per method under <code>R/</code>, with the S4 classes, the <code>setMethod()</code> calls and the <code>NAMESPACE</code> re-exports already in place.</li>
+<li>Be copied rather than depended on. The repository is a GitHub template and the package is CC0-licensed, so a new driver can start from it without attribution or licence obligations.</li>
+<li>Run the full <code>DBItest</code> suite from the first commit. <code>tests/testthat/</code> builds a <code><a href="https://dbitest.r-dbi.org/reference/context.html" class="external-link">DBItest::make_context()</a></code> and calls <code><a href="https://dbitest.r-dbi.org/reference/test_all.html" class="external-link">DBItest::test_all()</a></code>, so the specification passes its verdict on every method as it is filled in.</li>
+<li>Mark the work that is left. Unimplemented methods call <code><a href="https://testthat.r-lib.org/reference/skip.html" class="external-link">testthat::skip()</a></code> with their own name, and <code>TODO</code> and <code>FIXME</code> comments sit where a real backend has to do something.</li>
+<li>Track DBI itself. <code>DESCRIPTION</code> requires DBI (&gt;= 1.2.0) and takes the development version from <code>Remotes:</code>, and the Arrow classes and generics are stubbed alongside the older ones.</li>
+</ul>
+<p>It is explicitly not trying to:</p>
+<ul>
+<li>Talk to a database. Kazam is hypothetical, <code>KazamConnection</code> has no slots, and <code>dbConnect()</code> returns an object that holds nothing.</li>
+<li>Be a package you install and use. Its methods call <code><a href="https://testthat.r-lib.org/reference/skip.html" class="external-link">testthat::skip()</a></code> instead of running a query, so it does no useful work until it has been copied and filled in.</li>
+<li>Reimplement what DBI already provides. Where a working default exists, as for <code>dbQuoteIdentifier()</code>, <code>dbQuoteString()</code> and <code>dbGetInfo()</code> on a result, the stub calls that default and is marked optional.</li>
+<li>Show how to bind to a native database library. The comment in <code><a href="https://dbi.r-dbi.org/reference/dbFetch.html" class="external-link">dbFetch()</a></code> points at r-dbi/RPostgres and r-dbi/odbc for the classes that grow a result of unknown length, rather than reproducing them here.</li>
+</ul>
+</div>
+<div class="section level2">
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
 <p>Install from GitHub via</p>
-<pre><code><span><span class="co"># install.packages("devtools")</span></span>
-<span><span class="fu">devtools</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"r-dbi/DBI"</span>, <span class="st">"r-dbi/RKazam"</span><span class="op">)</span><span class="op">)</span></span></code></pre>
-<hr>
-<p>Please note that the ‘RKazam’ project is released with a <a href="CODE_OF_CONDUCT.html">Contributor Code of Conduct</a>. By contributing to this project, you agree to abide by its terms.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode R"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="co"># install.packages("devtools")</span></span>
+<span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a>devtools<span class="sc">::</span><span class="fu">install_github</span>(<span class="fu">c</span>(<span class="st">"r-dbi/DBI"</span>, <span class="st">"r-dbi/RKazam"</span>))</span></code></pre></div>
 </div>
 </div>
   </main><aside class="col-md-3"><div class="links">

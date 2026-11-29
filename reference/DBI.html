@@ -191,11 +191,9 @@ e.g. <code>SQL('"my_schema"."table_name"')</code></p></li>
 
 
 <dt id="arg-row-names">row.names<a class="anchor" aria-label="anchor" href="#arg-row-names"></a></dt>
-<dd><p>A logical specifying whether the <code>row.names</code> should be
-output to the output DBMS table; if <code>TRUE</code>, an extra field whose name
-will be whatever the R identifier <code>"row.names"</code> maps to the DBMS (see
-<code><a href="https://dbi.r-dbi.org/reference/make.db.names.html" class="external-link">DBI::make.db.names()</a></code>). If <code>NA</code> will add rows names if
-they are characters, otherwise will ignore.</p></dd>
+<dd><p>A logical specifying whether the <code>row.names</code> should be output to the output DBMS table;
+if <code>TRUE</code>, an extra field whose name will be whatever the R identifier <code>"row.names"</code> maps to the DBMS (see <code><a href="https://dbi.r-dbi.org/reference/make.db.names.html" class="external-link">DBI::make.db.names()</a></code>).
+If <code>NA</code> will add rows names if they are characters, otherwise will ignore.</p></dd>
 
 
 <dt id="arg-res">res<a class="anchor" aria-label="anchor" href="#arg-res"></a></dt>
@@ -233,13 +231,12 @@ Some implementations may recognize other special values.</p></dd>
 
 
 <dt id="arg-temporary">temporary<a class="anchor" aria-label="anchor" href="#arg-temporary"></a></dt>
-<dd><p>a logical specifying whether the new table should be
-temporary. Its default is <code>FALSE</code>.</p></dd>
+<dd><p>a logical specifying whether the new table should be temporary.
+Its default is <code>FALSE</code>.</p></dd>
 
 
 <dt id="arg-fail-if-missing">fail_if_missing<a class="anchor" aria-label="anchor" href="#arg-fail-if-missing"></a></dt>
-<dd><p>If <code>FALSE</code>, <code>dbRemoveTable()</code> succeeds if the
-table doesn't exist.</p></dd>
+<dd><p>If <code>FALSE</code>, <code>dbRemoveTable()</code> succeeds if the table doesn't exist.</p></dd>
 
 
 <dt id="arg-statement">statement<a class="anchor" aria-label="anchor" href="#arg-statement"></a></dt>
@@ -247,19 +244,18 @@ table doesn't exist.</p></dd>
 
 
 <dt id="arg-overwrite">overwrite<a class="anchor" aria-label="anchor" href="#arg-overwrite"></a></dt>
-<dd><p>Allow overwriting the destination table. Cannot be
-<code>TRUE</code> if <code>append</code> is also <code>TRUE</code>.</p></dd>
+<dd><p>Allow overwriting the destination table.
+Cannot be <code>TRUE</code> if <code>append</code> is also <code>TRUE</code>.</p></dd>
 
 
 <dt id="arg-append">append<a class="anchor" aria-label="anchor" href="#arg-append"></a></dt>
-<dd><p>Allow appending to the destination table. Cannot be
-<code>TRUE</code> if <code>overwrite</code> is also <code>TRUE</code>.</p></dd>
+<dd><p>Allow appending to the destination table.
+Cannot be <code>TRUE</code> if <code>overwrite</code> is also <code>TRUE</code>.</p></dd>
 
 
 <dt id="arg-field-types">field.types<a class="anchor" aria-label="anchor" href="#arg-field-types"></a></dt>
-<dd><p>character vector of named  SQL field types where
-the names are the names of new table's columns. If missing, types inferred
-with <code><a href="https://dbi.r-dbi.org/reference/dbDataType.html" class="external-link">DBI::dbDataType()</a></code>).</p></dd>
+<dd><p>character vector of named  SQL field types where the names are the names of new table's columns.
+If missing, types inferred with <code><a href="https://dbi.r-dbi.org/reference/dbDataType.html" class="external-link">DBI::dbDataType()</a></code>).</p></dd>
 
 
 <dt id="arg-object">object<a class="anchor" aria-label="anchor" href="#arg-object"></a></dt>
