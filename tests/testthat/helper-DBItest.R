@@ -29,6 +29,10 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # not as the full decimal representation these tests expect
     "roundtrip_64_bit_character",
     "append_roundtrip_64_bit_character",
+    # TODO: Remove when dbFetchArrow() is implemented:
+    # the test skips there without clearing its result,
+    # which stays open on the shared connection, and the next test warns
+    "arrow_send_query_trivial",
     NULL
   )
 )
