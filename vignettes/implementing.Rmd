@@ -219,3 +219,8 @@ Fix the first failure in a run before looking at the others.
    the server gains its SQL engine, a tokenizer, a recursive-descent parser, and an evaluator for SELECT, and keeps results as a cursor for `dbFetch()`.
    Tweaks now describe the literal syntax and placeholders;
    skip args are added, with TODO comments, for tests that also need `dbClearResult()`, `dbExistsTable()`, `dbWriteTable()`, or `dbSendStatement()`.
+11. [#150](https://github.com/r-dbi/RKazam/pull/150):
+   implement `dbFetch()` through `glue_fetch()`, which turns the chunk of rows that `kazam_client_fetch()` returns into a data frame of the R types that DBI asks for.
+   The server answers a `fetch` request with the next rows of the statement's cursor, and with zero rows of the same types once it is exhausted;
+   the new `bigint` argument of `dbConnect()` decides how BIGINT values, stored as doubles, are returned.
+   The skip arg `data_64_bit_lossless` is added, because doubles cannot hold all 64-bit integers.
