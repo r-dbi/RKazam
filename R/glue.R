@@ -322,7 +322,7 @@ glue_param <- function(x) {
 # The client sends the columns in the storage of the server,
 # the glue turns each one into the R type that DBI asks for,
 # see glue_column() below.
-glue_fetch <- function(res, n) {
+glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -343,7 +343,6 @@ glue_fetch <- function(res, n) {
   }
   chunk <- kazam_client_fetch(stmt, n)
 
-  bigint <- res@connection@state$bigint
   columns <- Map(glue_column, chunk$types, chunk$columns, list(bigint))
   # A data frame built by hand, because data.frame() would split
   # a list column of blobs into many columns.
@@ -353,6 +352,39 @@ glue_fetch <- function(res, n) {
     row.names = .set_row_names(chunk$nrow),
     class = "data.frame"
   )
+}
+
+# Fetches all remaining rows of a result as an Arrow array stream
+# (nanoarrow), for dbFetchArrow().
+# The client has only one way to fetch rows, so the glue fetches a data frame
+# and lets nanoarrow convert it, as DBI's default methods for Arrow do:
+# logical becomes bool, Date date32, hms time32, POSIXct a timestamp with its
+# time zone, and a list of raw vectors binary.
+# Only BIGINT differs: Arrow has a 64-bit integer type, which DBI asks for
+# whatever the `bigint` argument of dbConnect() says.
+# The doubles of the server are converted to it directly,
+# so this does not need the bit64 package.
+glue_fetch_arrow <- function(res) {
+  glue_require_nanoarrow()
+  data <- glue_fetch(res, -1, bigint = "numeric")
+  types <- kazam_client_columns(res@state$statement)$types
+  fields <- lapply(data, nanoarrow::infer_nanoarrow_schema)
+  fields[types == "BIGINT"] <- list(nanoarrow::na_int64())
+  array <- nanoarrow::as_nanoarrow_array(
+    data,
+    schema = nanoarrow::na_struct(fields)
+  )
+  nanoarrow::basic_array_stream(list(array), validate = FALSE)
+}
+
+# nanoarrow is only suggested: only users of the Arrow methods need it.
+glue_require_nanoarrow <- function() {
+  if (!requireNamespace("nanoarrow", quietly = TRUE)) {
+    stop(
+      "The nanoarrow package is required for Arrow results.",
+      call. = FALSE
+    )
+  }
 }
 
 # Converts a column of a Kazam type to the R type that DBI asks for.

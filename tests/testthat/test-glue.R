@@ -618,3 +618,36 @@ test_that("dbSendQueryArrow() runs the query like dbSendQuery(), in its own resu
   expect_null(con@state$result)
   expect_warning(DBI::dbClearResult(res), "already been cleared")
 })
+
+test_that("dbFetchArrow() returns all remaining rows as an Arrow stream", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(
+    con,
+    paste(
+      "SELECT 1 AS i, 1.5 AS d, 'x' AS s, TRUE AS b,",
+      "CAST('2020-01-01' AS DATE) AS dt, CAST('10:00:00' AS TIME) AS tm,",
+      "CAST('2020-01-01 10:00:00' AS TIMESTAMP) AS ts,",
+      "CAST(X'0102' AS BLOB) AS bl, CAST(12345678901 AS BIGINT) AS bi"
+    )
+  )
+  stream <- DBI::dbFetchArrow(res)
+  formats <- vapply(
+    nanoarrow::infer_nanoarrow_schema(stream)$children,
+    function(x) x$format,
+    character(1)
+  )
+  # BIGINT is a 64-bit integer, although the connection returns numeric.
+  expect_identical(
+    unname(formats),
+    c("i", "g", "u", "b", "tdD", "ttm", "tsu:UTC", "z", "l")
+  )
+  df <- as.data.frame(stream)
+  expect_identical(df$i, 1L)
+  expect_equal(as.numeric(df$bi), 12345678901)
+  # Nothing is left: a second fetch returns zero rows with the same columns.
+  expect_identical(dim(as.data.frame(DBI::dbFetchArrow(res))), c(0L, 9L))
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbFetchArrow(res), "cleared")
+})
