@@ -824,3 +824,66 @@ test_that("executing a statement completes it without columns", {
   expect_identical(reply$nrow, 0L)
   expect_true(reply$completed)
 })
+
+test_that("UPDATE computes new values only for the rows that WHERE keeps", {
+  id <- kazam_test_session()
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+  kazam_test_run(id, "CREATE TABLE t (a INTEGER, s VARCHAR, d DATE)")
+  kazam_test_run(
+    id,
+    "INSERT INTO t (a, s) VALUES (1, 'nope'), (3, '2020-01-02')"
+  )
+  expect_identical(
+    kazam_test_run(
+      id,
+      "UPDATE t SET d = CAST(s AS DATE) WHERE a = 3"
+    )$rows_affected,
+    1L
+  )
+  expect_identical(
+    kazam_test_run(id, "SELECT a, d FROM t ORDER BY a")$columns$d,
+    as.Date(c(NA, "2020-01-02"))
+  )
+  expect_identical(
+    kazam_test_run(
+      id,
+      "UPDATE t SET d = CAST(s AS DATE) WHERE a = 5"
+    )$rows_affected,
+    0L
+  )
+})
+
+test_that("table names match regardless of case", {
+  id <- kazam_test_session()
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+  kazam_test_run(id, "CREATE TABLE \"Mixed\" (a INTEGER)")
+  kazam_test_run(id, "INSERT INTO mixed VALUES (1)")
+  expect_identical(
+    kazam_test_run(id, "SELECT a FROM MIXED")$columns,
+    list(a = 1L)
+  )
+  # Names that differ only in case would be ambiguous, also when quoted.
+  expect_error(
+    kazam_test_run(id, "CREATE TABLE \"MIXED\" (a INTEGER)"),
+    "Table already exists: MIXED"
+  )
+  kazam_test_run(id, "DROP TABLE mixed")
+  expect_error(kazam_test_run(id, "SELECT * FROM \"Mixed\""), "Table not found")
+})
+
+test_that("column names must differ in more than case, table names must not be empty", {
+  id <- kazam_test_session()
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+  expect_error(
+    kazam_test_run(id, "CREATE TABLE t (a INTEGER, \"A\" INTEGER)"),
+    "Duplicate column name: A"
+  )
+  expect_error(
+    kazam_test_run(id, "CREATE TABLE \"\" (a INTEGER)"),
+    "A table name must not be empty"
+  )
+  expect_error(
+    kazam_test_run(id, "SELECT * FROM \"\""),
+    "A table name must not be empty"
+  )
+})

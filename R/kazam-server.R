@@ -469,6 +469,15 @@ kazam_sql_parse_name <- function(p) {
   kazam_sql_advance(p)$value
 }
 
+# A table name is a name that is not empty: "" cannot name a table.
+kazam_sql_parse_table_name <- function(p) {
+  name <- kazam_sql_parse_name(p)
+  if (!nzchar(name)) {
+    kazam_server_error("A table name must not be empty")
+  }
+  name
+}
+
 # An alias follows AS, or directly follows an expression or a table.
 kazam_sql_parse_alias <- function(p) {
   if (kazam_sql_accept_keyword(p, "AS")) {
@@ -530,7 +539,7 @@ kazam_sql_parse_create <- function(p) {
   kazam_sql_expect_keyword(p, "CREATE")
   temporary <- kazam_sql_accept_keyword(p, c("TEMPORARY", "TEMP"))
   kazam_sql_expect_keyword(p, "TABLE")
-  name <- kazam_sql_parse_name(p)
+  name <- kazam_sql_parse_table_name(p)
   create <- list(
     kind = "create",
     name = name,
@@ -564,7 +573,7 @@ kazam_sql_parse_insert <- function(p) {
   kazam_sql_expect_keyword(p, "INTO")
   insert <- list(
     kind = "insert",
-    name = kazam_sql_parse_name(p),
+    name = kazam_sql_parse_table_name(p),
     columns = NULL,
     rows = NULL,
     query = NULL
@@ -602,7 +611,7 @@ kazam_sql_parse_insert <- function(p) {
 
 kazam_sql_parse_update <- function(p) {
   kazam_sql_expect_keyword(p, "UPDATE")
-  name <- kazam_sql_parse_name(p)
+  name <- kazam_sql_parse_table_name(p)
   kazam_sql_expect_keyword(p, "SET")
   assignments <- list()
   repeat {
@@ -624,7 +633,7 @@ kazam_sql_parse_update <- function(p) {
 kazam_sql_parse_delete <- function(p) {
   kazam_sql_expect_keyword(p, "DELETE")
   kazam_sql_expect_keyword(p, "FROM")
-  name <- kazam_sql_parse_name(p)
+  name <- kazam_sql_parse_table_name(p)
   where <- NULL
   if (kazam_sql_accept_keyword(p, "WHERE")) {
     where <- kazam_sql_parse_expr(p)
@@ -644,7 +653,7 @@ kazam_sql_parse_drop <- function(p) {
   }
   list(
     kind = "drop",
-    name = kazam_sql_parse_name(p),
+    name = kazam_sql_parse_table_name(p),
     temporary = temporary,
     if_exists = if_exists
   )
@@ -736,7 +745,7 @@ kazam_sql_parse_from <- function(p) {
     kazam_sql_expect_symbol(p, ")")
     from$alias <- kazam_sql_parse_alias(p)
   } else {
-    name <- kazam_sql_parse_name(p)
+    name <- kazam_sql_parse_table_name(p)
     from <- list(kind = "table", name = name)
     # A table can be referred to by its name unless it has an alias.
     alias <- kazam_sql_parse_alias(p)
@@ -1729,7 +1738,10 @@ kazam_sql_eval_case <- function(expr, ctx) {
 # Tables are stored as relations (see "SQL: values" above), by name,
 # in an environment: a database's `tables` for tables that all sessions share,
 # a session's `temp_tables` for temporary tables that only the session sees.
-# Names are matched exactly, so that quoted names keep their case.
+# Names are matched like column names: exactly, or else regardless of case,
+# so that an unquoted name finds a table created as "Name" or NAME.
+# CREATE TABLE refuses a name that differs from an existing one only in case,
+# as duckdb does, so a name never matches more than one table of a scope.
 # A relation is an ordinary R list: replacing the stored table
 # does not change a copy that the result of an earlier query still holds.
 
@@ -1743,14 +1755,29 @@ kazam_server_table_scopes <- function(session, temporary = FALSE) {
   Filter(is.environment, scopes)
 }
 
-# The environment that holds the table, or NULL if there is none.
-kazam_server_table_home <- function(session, name, temporary = FALSE) {
+# The name under which an environment stores the table, or NULL.
+kazam_server_table_key <- function(tables, name) {
   if (!nzchar(name)) {
     return(NULL)
   }
+  if (exists(name, envir = tables, inherits = FALSE)) {
+    return(name)
+  }
+  keys <- ls(tables, all.names = TRUE)
+  keys <- keys[tolower(keys) == tolower(name)]
+  if (length(keys) == 0) {
+    return(NULL)
+  }
+  keys[[1]]
+}
+
+# Where the table is stored: the environment and the name in it,
+# or NULL if there is no such table.
+kazam_server_locate_table <- function(session, name, temporary = FALSE) {
   for (tables in kazam_server_table_scopes(session, temporary)) {
-    if (exists(name, envir = tables, inherits = FALSE)) {
-      return(tables)
+    key <- kazam_server_table_key(tables, name)
+    if (!is.null(key)) {
+      return(list(home = tables, name = key))
     }
   }
   NULL
@@ -1759,11 +1786,11 @@ kazam_server_table_home <- function(session, name, temporary = FALSE) {
 # Looks up a table by name: temporary tables of the session first,
 # then the tables of the database.
 kazam_server_find_table <- function(session, name) {
-  home <- kazam_server_table_home(session, name)
-  if (is.null(home)) {
+  location <- kazam_server_locate_table(session, name)
+  if (is.null(location)) {
     kazam_server_error("Table not found: ", name)
   }
-  get(name, envir = home, inherits = FALSE)
+  get(location$name, envir = location$home, inherits = FALSE)
 }
 
 # Stores a table, replacing any previous version.
@@ -1811,7 +1838,7 @@ kazam_sql_eval_create <- function(ast, ctx) {
   } else {
     session$database$tables
   }
-  if (exists(ast$name, envir = home, inherits = FALSE)) {
+  if (!is.null(kazam_server_table_key(home, ast$name))) {
     kazam_server_error("Table already exists: ", ast$name)
   }
 
@@ -1822,7 +1849,9 @@ kazam_sql_eval_create <- function(ast, ctx) {
     # A column of untyped NULLs gets a type, as in the result of a query.
     rel$types[rel$types == "NULL"] <- "BOOLEAN"
   }
-  duplicated <- rel$names[duplicated(rel$names)]
+  # Column names are matched regardless of case,
+  # so names that differ only in case would be ambiguous.
+  duplicated <- rel$names[duplicated(tolower(rel$names))]
   if (length(duplicated) > 0) {
     kazam_server_error("Duplicate column name: ", duplicated[[1]])
   }
@@ -1834,11 +1863,12 @@ kazam_sql_eval_create <- function(ast, ctx) {
 
 # The table that a statement changes, together with where it is stored.
 kazam_sql_target_table <- function(session, name) {
-  home <- kazam_server_table_home(session, name)
-  if (is.null(home)) {
+  location <- kazam_server_locate_table(session, name)
+  if (is.null(location)) {
     kazam_server_error("Table not found: ", name)
   }
-  list(home = home, rel = get(name, envir = home, inherits = FALSE))
+  location$rel <- get(location$name, envir = location$home, inherits = FALSE)
+  location
 }
 
 # The position of a column of a table, matched like column references
@@ -1866,7 +1896,10 @@ kazam_sql_eval_insert <- function(ast, ctx) {
   if (!is.null(ast$columns)) {
     j <- vapply(ast$columns, kazam_sql_column_index, integer(1), rel = rel)
     if (anyDuplicated(j)) {
-      kazam_server_error("Column listed twice in INSERT: ", ast$name)
+      kazam_server_error(
+        "Column listed twice in INSERT: ",
+        ast$columns[duplicated(j)][[1]]
+      )
     }
   }
   types <- rel$types[j]
@@ -1893,7 +1926,7 @@ kazam_sql_eval_insert <- function(ast, ctx) {
   }
   rel$nrow <- rel$nrow + n
 
-  kazam_server_store_table(target$home, ast$name, rel)
+  kazam_server_store_table(target$home, target$name, rel)
   n
 }
 
@@ -1973,15 +2006,17 @@ kazam_sql_eval_update <- function(ast, ctx) {
   rel <- kazam_sql_qualify(target$rel, ast$name)
   rows <- kazam_sql_where_rows(ast$where, rel, ctx)
 
-  ctx$rel <- rel
+  # The new values are computed for the matching rows only,
+  # so that a row that WHERE excludes cannot make a conversion fail.
+  ctx$rel <- kazam_sql_slice(rel, rows)
   updated <- rel
   for (assignment in ast$assignments) {
     j <- kazam_sql_column_index(rel, assignment$column)
     v <- kazam_sql_eval(assignment$expr, ctx)
-    updated$columns[[j]][rows] <- kazam_sql_cast(v, rel$types[[j]])[rows]
+    updated$columns[[j]][rows] <- kazam_sql_cast(v, rel$types[[j]])
   }
 
-  kazam_server_store_table(target$home, ast$name, updated)
+  kazam_server_store_table(target$home, target$name, updated)
   length(rows)
 }
 
@@ -1991,19 +2026,19 @@ kazam_sql_eval_delete <- function(ast, ctx) {
   rows <- kazam_sql_where_rows(ast$where, rel, ctx)
 
   kept <- setdiff(seq_len(rel$nrow), rows)
-  kazam_server_store_table(target$home, ast$name, kazam_sql_slice(rel, kept))
+  kazam_server_store_table(target$home, target$name, kazam_sql_slice(rel, kept))
   length(rows)
 }
 
 kazam_sql_eval_drop <- function(ast, ctx) {
-  home <- kazam_server_table_home(ctx$session, ast$name, ast$temporary)
-  if (is.null(home)) {
+  location <- kazam_server_locate_table(ctx$session, ast$name, ast$temporary)
+  if (is.null(location)) {
     if (ast$if_exists) {
       return(0L)
     }
     kazam_server_error("Table not found: ", ast$name)
   }
-  rm(list = ast$name, envir = home)
+  rm(list = location$name, envir = location$home)
   0L
 }
 
