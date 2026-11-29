@@ -6,12 +6,16 @@
 dbRemoveTable_KazamConnection_character <- function(conn, name, ...,
                                                     temporary = FALSE,
                                                     fail_if_missing = TRUE) {
+  kazam_table_name(conn, name)
   name <- dbQuoteIdentifier(conn, name)
 
+  # DuckDB has no DROP TEMPORARY TABLE,
+  # temporary tables live in the `temp` catalog instead
+  if (temporary) {
+    name <- paste0("temp.main.", name)
+  }
   sql <- paste0(
-    "DROP ",
-    if (temporary) "TEMPORARY ",
-    "TABLE ",
+    "DROP TABLE ",
     if (!fail_if_missing) "IF EXISTS ",
     name
   )

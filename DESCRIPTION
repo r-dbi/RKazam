@@ -37,7 +37,6 @@ Collate:
     'Result.R'
     'ResultArrow.R'
     'data-type.R'
-    'dbAppendTable_Connection_character_data.frame.R'
     'dbBegin_Connection.R'
     'dbBind_Result.R'
     'dbClearResult_Result.R'
@@ -76,3 +75,4 @@ Collate:
     'show_Driver.R'
     'show_Result.R'
     'store.R'
+    'tables.R'

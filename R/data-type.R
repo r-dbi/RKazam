@@ -28,8 +28,9 @@ kazam_data_type <- function(obj) {
   if (inherits(obj, "POSIXt")) {
     return("TIMESTAMP")
   }
+  # The store binds time differences as intervals, not as times of day
   if (inherits(obj, "difftime")) {
-    return("TIME")
+    return("INTERVAL")
   }
   if (inherits(obj, "blob") || is.list(obj)) {
     return("BLOB")

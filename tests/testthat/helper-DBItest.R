@@ -17,11 +17,6 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
   )),
   name = "RKazam",
   default_skip = c(
-    # TODO: Remove when the table helpers are implemented
-    "exists_table_.*",
-    "remove_table_temporary_arg",
-    "append_table_new",
-    "append_roundtrip_factor",
     # TODO: Remove when transactions are implemented
     "begin_write_commit_2",
     # TODO: Understand why test fails in R < 3.6
