@@ -1,0 +1,169 @@
+---
+title: "Implementing a DBI back end step by step"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Implementing a DBI back end step by step}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(eval = FALSE)
+```
+
+RKazam is boilerplate for a DBI back end:
+every DBI method starts as a stub that calls `testthat::skip()`.
+This article describes how the stubs turn into a working back end that passes [DBItest](https://dbitest.r-dbi.org),
+one method per pull request,
+so that the history of the package doubles as a worked example.
+
+
+## The goal
+
+The back end is built in two phases.
+
+1. First, Kazam is a home-grown database, written in plain R and free of other database packages.
+   It supports only what DBItest throws at it,
+   but it shows each part that a back end has to deal with:
+   connection state, results, types, parameters, transactions, and the catalog of tables.
+2. Then, the home-grown database is replaced by the [duckdb](https://r.duckdb.org) package, again one method at a time.
+   The DBI methods and most of the glue stay the same,
+   only the client underneath changes.
+
+Each step is one pull request that turns a `skip()` into an implementation,
+or that removes entries from the list of tests skipped by default.
+The steps are listed at the end of this article.
+
+
+## Architecture
+
+The code is organized in layers,
+and each layer calls only the one below it.
+This mirrors a back end for a real database,
+where the DBI package talks to a client library, and the client library talks to a server.
+
+1. **DBI methods** (`R/db*_*.R`, one file per method):
+   thin methods that validate the arguments as DBI specifies them,
+   and call a function from the glue layer.
+   They never touch the client or the server directly.
+2. **Glue** (`R/glue.R`):
+   the bridge between DBI objects and the client.
+   It creates and holds the state of connections and results in environments,
+   because S4 objects are copied on modification,
+   but all copies of a connection must see that it has been closed.
+   It converts between the conventions of R and DBI and those of the client:
+   data frames, types, parameter lists, and Arrow data.
+   Its functions are named `glue_<verb>()`, for example `glue_connect()` or `glue_fetch()`.
+3. **Client** (`R/kazam-client.R`):
+   the "database client library", with an API modeled on libpq, SQLite, or the Python DB-API.
+   It works with handles and verbs, such as `kazam_client_connect()`, `kazam_client_prepare()`,
+   `kazam_client_bind()`, `kazam_client_execute()`, `kazam_client_fetch()`, and `kazam_client_finalize()`.
+   It knows nothing about DBI,
+   and talks to the server only through one narrow "wire" function that sends a request and returns a reply, both plain lists,
+   just like a network protocol.
+4. **Server** (`R/kazam-server.R`):
+   the "database server" with a registry of databases shared by name across connections,
+   sessions with temporary tables and transactions,
+   a tokenizer, parser, and evaluator for SQL,
+   and the storage of tables as typed columns.
+5. **duckdb** (`R/duckdb.R`, second phase only):
+   `duckdb_client_*()` functions with the same signatures and semantics as `kazam_client_*()`,
+   implemented by wrapping the duckdb package.
+   The glue then calls these instead of the home-grown client.
+
+In short, the creation of environments that store connection state belongs in the glue,
+and the parsing of SQL belongs in the server.
+
+
+## The test loop
+
+The tests live in two files:
+
+- `tests/testthat/helper-DBItest.R` creates the test context with `DBItest::make_context()`:
+  the driver, the arguments for `dbConnect()`, the tweaks, and the tests skipped by default.
+- `tests/testthat/test-DBItest.R` runs all tests with `DBItest::test_all()`.
+
+Unit tests for the glue, the client, and the server live in their own files next to these.
+
+
+### Stubs
+
+Every method that DBItest calls exists from the start, as a stub:
+
+```r
+dbFetch_KazamResult <- function(res, n = -1, ...) {
+  testthat::skip("Not yet implemented: dbFetch(Result)")
+}
+```
+
+A test that needs a missing method is skipped with a clear reason rather than failing,
+so the whole suite runs from the first step, with nothing but skips and passes.
+The summary of skip reasons is the to-do list,
+and a step is done when its reason is gone and nothing fails.
+
+
+### Skipping tests by default
+
+The `default_skip` argument of `DBItest::make_context()` lists tests that are skipped by name.
+Each entry has a comment that says why:
+
+- `# TODO: Remove when dbX() is implemented` for a test that an implementation makes fail,
+  but that a later step will fix;
+- a reason such as `# Kazam server: no support for ...` for a test that needs SQL that the home-grown server deliberately does not support.
+
+A step removes the entries that it makes pass.
+Tweaks, see `?DBItest::tweaks`, describe where the database legitimately differs from the default assumptions,
+for example in the syntax of literals and placeholders.
+
+
+### Counting
+
+Each step repeats the same loop:
+
+1. Implement the method, replacing the `testthat::skip()` call in its stub.
+2. Run the tests and count the results:
+
+   ```sh
+   R CMD INSTALL .
+   NOT_CRAN=true Rscript -e 'r <- as.data.frame(devtools::test(reporter = "silent")); cat(sum(r$failed), sum(r$error), sum(r$skipped), sum(r$passed))'
+   ```
+
+   The package is installed first because one test checks the exports of the installed package.
+   The four numbers are failures, errors, skips, and passes.
+   Skips are counted per expectation, so a single test that skips early can account for many of them.
+3. Read the failures, fix them, or add an entry to `default_skip` with a reason.
+4. Run `R CMD check` with `NOT_CRAN=true`.
+
+Failures and errors must be zero after every step.
+Skips go down and passes go up as the back end grows.
+
+
+### Reading DBItest failures
+
+The label of a failure ends with the name of the test, for example `DBItest[RKazam]: Result: send_query_only_one_result_set`.
+To work on one test:
+
+```r
+devtools::load_all()
+DBItest::test_some("send_query_only_one_result_set")
+```
+
+To read the code and the specification of a test, print it:
+
+```r
+DBItest:::spec_all$send_query_only_one_result_set
+```
+
+The comments that start with `#'` are the text of the specification, the same text that the DBI help pages show.
+Many failures are not in the method that the test is named after:
+a test that fails halfway can leave a result set open and make the next test fail.
+Fix the first failure in a run before looking at the others.
+
+
+## Steps
+
+1. [#XXX](https://github.com/r-dbi/RKazam/pull/XXX):
+   add stubs for the methods that DBItest calls but the template lacked,
+   mostly for Arrow results, `dbListObjects()`, and quoting of `SQL` objects,
+   and let `dbSendQueryArrow()` return an Arrow result.
+   The suite runs with only skips and passes.
