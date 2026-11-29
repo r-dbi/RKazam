@@ -167,3 +167,7 @@ Fix the first failure in a run before looking at the others.
    mostly for Arrow results, `dbListObjects()`, and quoting of `SQL` objects,
    and let `dbSendQueryArrow()` return an Arrow result.
    The suite runs with only skips and passes.
+2. [#140](https://github.com/r-dbi/RKazam/pull/140):
+   implement `dbIsValid()` for the driver through `glue_driver_is_valid()` in the new glue layer `R/glue.R`,
+   which returns `TRUE` because a driver holds no resources.
+   DBItest does not check this, so a unit test in `test-glue.R` covers it; no skip args change.
