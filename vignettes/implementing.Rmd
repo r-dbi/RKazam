@@ -239,3 +239,7 @@ Fix the first failure in a run before looking at the others.
    implement `dbIsValid()` for results through `glue_result_is_valid()`, which asks the new client verb `kazam_client_statement_is_open()`:
    a result is valid until it is cleared, replaced by a newer query, or its connection is closed, and the check never fails.
    `send_query_only_one_result_set` now clears its results and passes, so its skip arg is removed; the server is unchanged.
+
+15. [#154](https://github.com/r-dbi/RKazam/pull/154):
+   implement `dbGetStatement()` for results through `glue_get_statement()`, which fails once the result is cleared and otherwise asks the new client verb `kazam_client_sql()`.
+   Like `sqlite3_sql()`, the statement handle remembers its SQL, so the server is unchanged; no skip args change.
