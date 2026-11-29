@@ -2,10 +2,10 @@
 #' @inheritParams DBI::dbDataType
 #' @usage NULL
 dbDataType_KazamConnection <- function(dbObj, obj, ...) {
-  tryCatch(
-    callNextMethod(...),
-    error = function(e) testthat::skip("Not yet implemented: dbDataType(Connection)")
-  )
+  # Same mapping as for the driver.
+  # A back end that supports several database versions with different types
+  # would consult the connection here.
+  kazam_data_type(obj)
 }
 #' @rdname DBI
 #' @export
