@@ -370,3 +370,9 @@ kazam_client_begin <- function(con) {
 kazam_client_commit <- function(con) {
   kazam_client_exec(con, "COMMIT")
 }
+
+# ROLLBACK, too: the server discards the transaction's changes,
+# or reports an error if no transaction is active.
+kazam_client_rollback <- function(con) {
+  kazam_client_exec(con, "ROLLBACK")
+}

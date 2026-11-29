@@ -174,6 +174,12 @@ glue_commit <- function(conn) {
   invisible(TRUE)
 }
 
+# Rolls the transaction back; without one, the server's error reaches the caller.
+glue_rollback <- function(conn) {
+  kazam_client_rollback(glue_client(conn))
+  invisible(TRUE)
+}
+
 # Results ---------------------------------------------------------------------
 
 # Sends a query or a statement and returns the state environment

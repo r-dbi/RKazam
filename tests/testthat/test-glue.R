@@ -564,3 +564,29 @@ test_that("dbCommit() makes the transaction's changes visible to others", {
   dbDisconnect(con)
   expect_error(dbCommit(con), "closed")
 })
+test_that("dbRollback() discards the transaction's changes", {
+  con <- dbConnect(Kazam(), dbname = "kazam-test-dbRollback")
+  on.exit({
+    if (dbIsValid(con)) {
+      dbDisconnect(con)
+    }
+  })
+  expect_error(dbRollback(con), "No transaction is active")
+  dbBegin(con)
+  dbWriteTable(con, "t", data.frame(a = 1L))
+  rolled_back <- withVisible(dbRollback(con))
+  expect_identical(rolled_back, list(value = TRUE, visible = FALSE))
+  expect_false(dbExistsTable(con, "t"))
+  expect_error(dbRollback(con), "No transaction is active")
+  # dbWithTransaction() from DBI now works, too.
+  expect_error(
+    dbWithTransaction(con, {
+      dbWriteTable(con, "t", data.frame(a = 1L))
+      stop("oops")
+    }),
+    "oops"
+  )
+  expect_false(dbExistsTable(con, "t"))
+  dbDisconnect(con)
+  expect_error(dbRollback(con), "closed")
+})

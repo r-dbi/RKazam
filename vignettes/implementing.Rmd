@@ -81,7 +81,7 @@ and the parsing of SQL belongs in the server.
 ### Transactions
 
 Transactions are SQL statements, as in Postgres, SQLite, and duckdb:
-`dbBegin()` sends `BEGIN` through the client verb `kazam_client_begin()`, `dbCommit()` sends `COMMIT` through `kazam_client_commit()`, and `ROLLBACK` will work the same way.
+`dbBegin()` sends `BEGIN` through the client verb `kazam_client_begin()`, `dbCommit()` sends `COMMIT` through `kazam_client_commit()`, and `dbRollback()` sends `ROLLBACK` through `kazam_client_rollback()`.
 Only the server knows whether a transaction is active, so neither the glue nor the client keeps track of it,
 and a nested `BEGIN` is an error from the server.
 `BEGIN` gives the session private working copies of its temporary tables and of the shared tables,
@@ -94,7 +94,10 @@ and the shared tables that the transaction changed, created, or dropped are writ
 If another session changed the same table since `BEGIN`, the last commit wins:
 Kazam detects no conflicts, it overwrites that table with the transaction's version,
 and tables the transaction did not touch keep the other session's changes.
-`COMMIT` without an active transaction is an error from the server, as the DBI specification requires.
+Table names are matched regardless of case here as everywhere else,
+so a table `X` that the transaction created replaces a table `x` that another session created meanwhile.
+`COMMIT` or `ROLLBACK` without an active transaction is an error from the server, as the DBI specification requires.
+With all three in place, DBI's default `dbWithTransaction()` works without a method of its own.
 An open transaction keeps the shared tables as of `BEGIN` alive in memory, even after other sessions have replaced them.
 Closing the session drops an open transaction.
 
