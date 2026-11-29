@@ -252,3 +252,17 @@ test_that("clearing a result that was replaced leaves the open one alone", {
   expect_identical(DBI::dbFetch(res2)$a, 2L)
   DBI::dbClearResult(res2)
 })
+
+test_that("dbHasCompleted() follows fetching and fails once cleared", {
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(con, "SELECT 1 AS a UNION ALL SELECT 2")
+  expect_false(DBI::dbHasCompleted(res))
+  DBI::dbFetch(res, 1)
+  expect_false(DBI::dbHasCompleted(res))
+  DBI::dbFetch(res, 1)
+  expect_true(DBI::dbHasCompleted(res))
+
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbHasCompleted(res), "cleared")
+})

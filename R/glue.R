@@ -231,6 +231,16 @@ glue_bigint <- function(x, bigint) {
   )
 }
 
+# Whether all rows of a result have been fetched.
+# Like dbFetch(), this needs a result that has not been cleared.
+glue_has_completed <- function(res) {
+  stmt <- res@state$statement
+  if (is.null(stmt)) {
+    stop("The result has been cleared.", call. = FALSE)
+  }
+  kazam_client_has_completed(stmt)
+}
+
 # Closes the open result of a connection, if any.
 # Returns whether there was one, so that the caller can warn.
 glue_close_result_of <- function(conn) {
