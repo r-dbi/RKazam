@@ -17,8 +17,6 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
   )),
   name = "RKazam",
   default_skip = c(
-    # TODO: Remove when transactions are implemented
-    "begin_write_commit_2",
     # TODO: Understand why test fails in R < 3.6
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest

@@ -11,6 +11,8 @@ KazamConnection <- function(dbname, store, bigint) {
   # The result set that is currently open, if any:
   # this back end supports only one open result set per connection
   state$result <- NULL
+  # Is a transaction open? DuckDB doesn't support nested transactions.
+  state$in_transaction <- FALSE
 
   new("KazamConnection", dbname = dbname, bigint = bigint, state = state)
 }

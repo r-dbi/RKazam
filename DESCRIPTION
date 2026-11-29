@@ -76,3 +76,4 @@ Collate:
     'show_Result.R'
     'store.R'
     'tables.R'
+    'transactions.R'
