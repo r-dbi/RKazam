@@ -90,7 +90,13 @@ dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value,
     # on.exit() also rolls back when a handler for a warning ends the call early.
     dbBegin(conn)
     committed <- FALSE
-    on.exit(if (!committed && dbIsValid(conn)) dbRollback(conn), add = TRUE)
+    on.exit(
+      if (!committed && dbIsValid(conn) && conn@state$in_transaction) {
+        # A failing rollback must not mask the error that caused it
+        tryCatch(dbRollback(conn), error = function(e) NULL)
+      },
+      add = TRUE
+    )
     write()
     dbCommit(conn)
     committed <- TRUE

@@ -10,7 +10,18 @@ kazam_transaction <- function(conn, sql, expect_open, in_transaction) {
       stop("A transaction is already open, nested transactions are not supported.", call. = FALSE)
     }
   }
-  DBI::dbExecute(store, sql)
+  if (!in_transaction) {
+    # A failing COMMIT or ROLLBACK also ends the transaction in DuckDB:
+    # the state must not stay "open", or every later dbBegin() would fail
+    on.exit(conn@state$in_transaction <- FALSE)
+  }
+  kazam_store_execute(store, sql)
   conn@state$in_transaction <- in_transaction
   invisible(TRUE)
+}
+
+# The single place where transaction commands reach the store,
+# separate so that tests can simulate a failure
+kazam_store_execute <- function(store, sql) {
+  DBI::dbExecute(store, sql)
 }
