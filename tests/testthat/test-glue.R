@@ -126,3 +126,9 @@ test_that("only one result can be open per connection", {
   expect_s3_class(res2@state$statement, "kazam_statement")
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
+
+test_that("an out-of-range placeholder is an error, not a crash", {
+  con <- DBI::dbConnect(Kazam())
+  expect_error(DBI::dbSendQuery(con, "SELECT $99999999999"), "parameter number")
+  DBI::dbDisconnect(con)
+})
