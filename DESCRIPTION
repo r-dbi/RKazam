@@ -21,7 +21,11 @@ Imports:
 Suggests: 
     covr,
     DBItest (>= 1.8.2),
+    knitr,
+    rmarkdown,
     testthat
+VignetteBuilder: 
+    knitr
 Remotes: 
     r-dbi/DBI
 Config/autostyle/scope: line_breaks
