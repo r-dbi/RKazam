@@ -181,13 +181,36 @@ test_that("the `bigint` argument decides how 64-bit integers are returned", {
   }
   expect_identical(fetch_bigint("numeric"), 1e10)
   expect_identical(fetch_bigint("character"), "10000000000")
-  expect_type(fetch_bigint("integer"), "integer")
-  expect_s3_class(fetch_bigint("integer64"), "integer64")
+  expect_identical(
+    fetch_bigint("integer", "SELECT CAST(3 AS BIGINT) AS a"),
+    3L
+  )
+  expect_warning(
+    out <- fetch_bigint("integer", "SELECT CAST(3000000000 AS BIGINT) AS a"),
+    "become NA"
+  )
+  expect_identical(out, NA_integer_)
+  expect_silent(fetch_bigint("integer", "SELECT CAST(NULL AS BIGINT) AS a"))
   expect_warning(
     fetch_bigint("numeric", "SELECT 1234567890123456789 AS a"),
     "2\\^53"
   )
-  expect_error(DBI::dbConnect(Kazam(), bigint = "nope"))
+  expect_warning(
+    fetch_bigint("numeric", "SELECT 9007199254740992 AS a"),
+    "2\\^53"
+  )
+  expect_error(DBI::dbConnect(Kazam(), bigint = "nope"), "must be one of")
+  expect_error(
+    DBI::dbConnect(Kazam(), bigint = NA_character_),
+    "must be one of"
+  )
+  expect_error(
+    DBI::dbConnect(Kazam(), bigint = c("numeric", "integer")),
+    "must be one of"
+  )
+
+  skip_if_not_installed("bit64")
+  expect_s3_class(fetch_bigint("integer64"), "integer64")
 })
 
 test_that("an out-of-range placeholder is an error, not a crash", {
