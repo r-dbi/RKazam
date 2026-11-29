@@ -162,7 +162,7 @@ Fix the first failure in a run before looking at the others.
 
 ## Steps
 
-1. [#XXX](https://github.com/r-dbi/RKazam/pull/XXX):
+1. [#139](https://github.com/r-dbi/RKazam/pull/139):
    add stubs for the methods that DBItest calls but the template lacked,
    mostly for Arrow results, `dbListObjects()`, and quoting of `SQL` objects,
    and let `dbSendQueryArrow()` return an Arrow result.
