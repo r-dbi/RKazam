@@ -307,7 +307,25 @@ Each fix comes with a test of its own, in `tests/testthat/test-store.R`, `test-r
 - [de506d6](https://github.com/r-dbi/RKazam/commit/de506d6bf631c55fcbba749d28dfe10ced429683):
   `dbFetch()` took any missing value as `n = NA`, `NA_character_` included.
   Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9659 ]`.
-- The last commit fixes wording in the documentation and adds the limitations below.
+- [93ee44d](https://github.com/r-dbi/RKazam/commit/93ee44dde4be0ed9150de8b4876432df894de73e)
+  fixes wording in the documentation and adds the limitations below.
+
+A second round of review found more:
+
+- [31cfe14](https://github.com/r-dbi/RKazam/commit/31cfe1425eef7a231aaafe6d892cc403316000da):
+  `dbWithTransaction()` rolls back only on errors and interrupts.
+  When a warning handler of the caller ended `dbWriteTable()` early, its transaction stayed open, and later writes were lost.
+  `dbWriteTable()` now rolls back in `on.exit()` unless it has committed,
+  and an open result set is cleared before the warning about it rather than after.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9662 ]`.
+- [3900d91](https://github.com/r-dbi/RKazam/commit/3900d9188234fde295ad60a4c2ad99c8411d2701):
+  the key of an existing database file resolves symbolic links again,
+  and an empty `dbname` means an in-memory database, as in duckdb.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9665 ]`.
+- [12669c9](https://github.com/r-dbi/RKazam/commit/12669c98649bbe273b344413b7210192f5758dc0):
+  the test for relative paths closes its connections also when an expectation fails.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9665 ]`.
+- The last commit adds this second round to the list.
 
 
 ## Remaining skips
