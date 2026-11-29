@@ -224,3 +224,8 @@ Fix the first failure in a run before looking at the others.
    The server answers a `fetch` request with the next rows of the statement's cursor, and with zero rows of the same types once it is exhausted;
    the new `bigint` argument of `dbConnect()` decides how BIGINT values, stored as doubles, are returned.
    The skip arg `data_64_bit_lossless` is added, because doubles cannot hold all 64-bit integers.
+12. [#151](https://github.com/r-dbi/RKazam/pull/151):
+   implement `dbClearResult()` through `glue_clear_result()`, which finalizes the result's statement with `kazam_client_finalize()`, so that the server frees its cursor,
+   and makes the connection forget the result; clearing twice warns.
+   Most result and SQL tests no longer skip in their clean-up, and `send_query_result_valid` passes, so its skip arg is removed;
+   `send_query_only_one_result_set` and `send_query_immediate` are skipped until `dbIsValid()` for results and `dbGetRowsAffected()` exist, because they skip before clearing their result and leave it open for the next test.
