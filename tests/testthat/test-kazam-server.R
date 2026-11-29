@@ -554,3 +554,28 @@ test_that("times are validated, and dates are written with four-digit years", {
   ))
   expect_identical(rel$columns, list("0099-01-02", "0099-01-02 01:02:03"))
 })
+test_that("comparisons read text as a number, but UNION and CASE give text", {
+  rel <- kazam_test_query("SELECT '10' > 9 AS a, '1.0' = 1 AS b, 2 < '10' AS c")
+  expect_identical(rel$columns, list(TRUE, TRUE, TRUE))
+  rel <- kazam_test_query("SELECT CASE WHEN TRUE THEN 1 ELSE 'a' END AS a")
+  expect_identical(rel$types, "VARCHAR")
+  expect_identical(rel$columns, list("1"))
+})
+
+test_that("rounding is exact near one half", {
+  rel <- kazam_test_query(
+    "SELECT CAST(0.49999999999999994 AS INTEGER), CAST(-0.49999999999999994 AS INTEGER), CAST(0.5 AS INTEGER)"
+  )
+  expect_identical(rel$columns, list(0L, 0L, 1L))
+})
+
+test_that("24 is a valid hour only for the end of the day", {
+  expect_match(
+    kazam_test_query_error("SELECT CAST('24:00:01' AS TIME)"),
+    "Cannot convert"
+  )
+  expect_match(
+    kazam_test_query_error("SELECT CAST('24:01' AS TIME)"),
+    "Cannot convert"
+  )
+})

@@ -869,7 +869,9 @@ kazam_sql_numeric_types <- c("INTEGER", "BIGINT", "DOUBLE")
 
 # The type that two values are converted to before they are compared or combined,
 # for example in `=`, in the branches of CASE, or in the columns of a UNION.
-kazam_sql_common_type <- function(a, b) {
+# A comparison reads text as the other type, also as a number,
+# so that '10' > 9 compares numbers.
+kazam_sql_common_type <- function(a, b, comparison = FALSE) {
   if (a == b || b == "NULL") {
     return(a)
   }
@@ -881,8 +883,9 @@ kazam_sql_common_type <- function(a, b) {
     # The wider of the two, in the order of kazam_sql_numeric_types.
     return(numeric[max(match(c(a, b), numeric))])
   }
-  # Numbers combined with text become text, as in a UNION of 1 and 'a'.
-  if (all(c(a, b) %in% c(numeric, "VARCHAR"))) {
+  # Otherwise, numbers combined with text become text,
+  # as in a UNION of 1 and 'a'.
+  if (!comparison && all(c(a, b) %in% c(numeric, "VARCHAR"))) {
     return("VARCHAR")
   }
   # Other types read text as their own,
@@ -962,8 +965,11 @@ kazam_sql_convert_number <- function(x, to) {
 
 # Rounds halves away from zero, as duckdb and Postgres do,
 # while R's round() rounds halves to even.
+# Adding 0.5 before rounding down would be off for the largest double below 0.5,
+# so the fraction is compared instead.
 kazam_sql_round <- function(x) {
-  sign(x) * floor(abs(x) + 0.5)
+  r <- trunc(x)
+  r + sign(x) * (abs(x - r) >= 0.5)
 }
 
 # Reads text as a value of another type.
@@ -1012,8 +1018,13 @@ kazam_sql_parse_time <- function(text) {
     strsplit(text[ok], ":", fixed = TRUE),
     function(parts) {
       parts <- as.numeric(parts)
-      # Hours up to 24, for the end of a day; minutes and seconds up to 59.
-      if (parts[[1]] > 24 || any(parts[-1] >= 60)) {
+      # Hours up to 24, but only 24:00:00 for the end of a day;
+      # minutes and seconds up to 59.
+      if (
+        parts[[1]] > 24 ||
+          any(parts[-1] >= 60) ||
+          (parts[[1]] == 24 && any(parts[-1] > 0))
+      ) {
         return(NA_real_)
       }
       sum(parts * c(3600, 60, 1)[seq_along(parts)])
@@ -1476,7 +1487,7 @@ kazam_sql_eval_arithmetic <- function(op, left, right) {
 }
 
 kazam_sql_eval_comparison <- function(op, left, right) {
-  type <- kazam_sql_common_type(left$type, right$type)
+  type <- kazam_sql_common_type(left$type, right$type, comparison = TRUE)
   x <- kazam_sql_cast(left, type)
   y <- kazam_sql_cast(right, type)
 
