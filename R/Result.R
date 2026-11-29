@@ -26,3 +26,9 @@ setClass(
     state = "environment"
   )
 )
+
+# Gives every new object its own state, also with a bare `new("KazamResult")`:
+# without this method, all such objects would share the prototype's environment
+setMethod("initialize", "KazamResult", function(.Object, ..., state = new.env(parent = emptyenv())) {
+  callNextMethod(.Object, ..., state = state)
+})

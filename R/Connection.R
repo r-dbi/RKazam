@@ -24,6 +24,12 @@ setClass(
   )
 )
 
+# Gives every new object its own state, also with a bare `new("KazamConnection")`:
+# without this method, all such objects would share the prototype's environment
+setMethod("initialize", "KazamConnection", function(.Object, ..., state = new.env(parent = emptyenv())) {
+  callNextMethod(.Object, ..., state = state)
+})
+
 #' @export
 DBI::dbIsReadOnly
 
