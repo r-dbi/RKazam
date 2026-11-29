@@ -169,8 +169,11 @@ kazam_client_bind <- function(stmt, params) {
     stmt$connection$session,
     list(op = "bind", statement = stmt$id, params = params)
   )
-  # The result of an earlier execution is gone.
+  # The result of an earlier execution is gone:
+  # nothing has been fetched from the next one yet.
   stmt$columns <- NULL
+  stmt$completed <- FALSE
+  stmt$row_count <- 0L
   invisible(stmt)
 }
 
