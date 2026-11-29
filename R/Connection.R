@@ -12,7 +12,12 @@ setClass(
   "KazamConnection",
   contains = "DBIConnection",
   slots = list(
-    # TODO: Add slots
+    dbname = "character",
+    bigint = "character",
+    # TODO: Keep mutable state (for example the open result set) in this environment:
+    # S4 objects are copied on modification,
+    # but all copies of a connection must see that it has been closed.
+    state = "environment"
   )
 )
 
