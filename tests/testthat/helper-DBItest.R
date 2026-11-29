@@ -10,7 +10,10 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     date_cast = function(x) sprintf("CAST('%s' AS DATE)", x),
     time_cast = function(x) sprintf("CAST('%s' AS TIME)", x),
     timestamp_cast = function(x) sprintf("CAST('%s' AS TIMESTAMP)", x),
-    blob_cast = function(x) sprintf("%s::BLOB", x)
+    blob_cast = function(x) sprintf("%s::BLOB", x),
+    # DuckDB supports positional placeholders, `?` and `$1`.
+    # Its R client rejects named parameters, so `$name` is not tested.
+    placeholder_pattern = c("?", "$1")
   )),
   name = "RKazam",
   default_skip = c(
