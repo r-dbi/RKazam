@@ -16,7 +16,7 @@
 %   R/dbIsValid_Driver.R, R/dbIsValid_Result.R, R/dbIsValid_ResultArrow.R,
 %   R/dbListFields_Connection_character.R, R/dbListObjects_Connection.R,
 %   R/dbListTables_Connection.R, R/dbQuoteIdentifier_Connection_character.R,
-%   R/dbQuoteString_Connection_character.R,
+%   R/dbQuoteString_Connection_character.R, R/dbQuote_Connection_SQL.R,
 %   R/dbRemoveTable_Connection_character.R, R/dbRollback_Connection.R,
 %   R/dbSendQueryArrow_Connection.R, R/dbSendQuery_Connection_character.R,
 %   R/dbSendStatement_Connection_character.R,
@@ -103,6 +103,10 @@
 \alias{dbQuoteIdentifier,KazamConnection,character-method}
 \alias{dbQuoteString_KazamConnection_character}
 \alias{dbQuoteString,KazamConnection,character-method}
+\alias{dbQuoteIdentifier_KazamConnection_SQL}
+\alias{dbQuoteIdentifier,KazamConnection,SQL-method}
+\alias{dbQuoteString_KazamConnection_SQL}
+\alias{dbQuoteString,KazamConnection,SQL-method}
 \alias{dbRemoveTable_KazamConnection_character}
 \alias{dbRemoveTable,KazamConnection,character-method}
 \alias{dbRollback_KazamConnection}
@@ -202,6 +206,10 @@
 \S4method{dbQuoteIdentifier}{KazamConnection,character}(conn, x, ...)
 
 \S4method{dbQuoteString}{KazamConnection,character}(conn, x, ...)
+
+\S4method{dbQuoteIdentifier}{KazamConnection,SQL}(conn, x, ...)
+
+\S4method{dbQuoteString}{KazamConnection,SQL}(conn, x, ...)
 
 \S4method{dbRemoveTable}{KazamConnection,character}(conn, name, ..., temporary = FALSE, fail_if_missing = TRUE)
 

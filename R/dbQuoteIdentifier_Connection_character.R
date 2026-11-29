@@ -2,10 +2,6 @@
 #' @inheritParams DBI::dbQuoteIdentifier
 #' @usage NULL
 dbQuoteIdentifier_KazamConnection_character <- function(conn, x, ...) {
-  # Already quoted
-  if (is(x, "SQL")) {
-    return(x)
-  }
   if (anyNA(x)) {
     stop("Can't quote missing identifiers.", call. = FALSE)
   }

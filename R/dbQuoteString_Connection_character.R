@@ -2,10 +2,6 @@
 #' @inheritParams DBI::dbQuoteString
 #' @usage NULL
 dbQuoteString_KazamConnection_character <- function(conn, x, ...) {
-  # Already quoted
-  if (is(x, "SQL")) {
-    return(x)
-  }
 
   # Single quotes, with embedded single quotes doubled.
   # Missing values become an unquoted NULL.
