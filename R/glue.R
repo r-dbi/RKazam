@@ -107,6 +107,12 @@ glue_connection_info <- function(conn) {
   )
 }
 
+# The names of the tables that the connection sees, temporary ones included,
+# as a character vector (empty if there are none).
+glue_list_tables <- function(conn) {
+  kazam_client_tables(glue_client(conn))
+}
+
 # The client handle of an open connection, or an error.
 glue_client <- function(conn) {
   client <- conn@state$client

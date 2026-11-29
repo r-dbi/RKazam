@@ -453,3 +453,15 @@ test_that("params = binds right away, also for statements", {
   expect_error(dbGetQuery(con, "SELECT ?", params = list(1, 2)))
   expect_silent(dbClearResult(dbSendQuery(con, "SELECT 1")))
 })
+
+test_that("dbListTables() lists tables, also temporary ones", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  expect_identical(dbListTables(con), character())
+  dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+  dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  expect_setequal(dbListTables(con), c("My Table", "t"))
+  dbDisconnect(con)
+  on.exit()
+  expect_error(dbListTables(con), "closed")
+})

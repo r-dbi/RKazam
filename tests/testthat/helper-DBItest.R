@@ -32,6 +32,10 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     "exists_table_temporary",
     "exists_table_error",
     "exists_table_name",
+    "exists_table_list",
+    "remove_table_list",
+    "remove_table_other_con",
+    "remove_table_temporary",
     "begin_write_commit",
     # (dbWriteTable() needs dbExistsTable() to create a missing table
     # when appending)
