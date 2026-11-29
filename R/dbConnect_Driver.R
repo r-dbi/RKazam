@@ -4,8 +4,11 @@
 #'   Connections to the same name share the same database.
 #'   The default, `":memory:"`, gives each connection a private database of its own.
 #' @param bigint How to return 64-bit integers:
-#'   `"numeric"` (the default), `"integer"`,
-#'   `"integer64"` (needs the bit64 package), or `"character"`.
+#'   `"numeric"` (the default), which warns for values of 2^53 or more
+#'   in absolute value, because doubles are not exact beyond that;
+#'   `"integer"`, which gives `NA` without a warning for values
+#'   beyond the 32-bit range, as the DBI specification asks;
+#'   `"integer64"` (needs the bit64 package); or `"character"`.
 #' @usage NULL
 dbConnect_KazamDriver <- function(
     drv, dbname = ":memory:", ...,
