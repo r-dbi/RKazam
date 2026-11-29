@@ -43,42 +43,50 @@ dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value,
     stop("Cannot specify `field.types` with `append = TRUE`")
   }
 
-  if (overwrite) {
-    tryCatch(
-      dbRemoveTable(conn, name),
-      error = function(e) {}
-    )
-  }
-
-  value <- sqlRownamesToColumn(value, row.names)
-  # Factors are written as strings without the warning that dbBind() gives
-  is_factor <- vapply(value, is.factor, logical(1))
-  value[is_factor] <- lapply(value[is_factor], as.character)
-
-  # Appending to a table that doesn't exist creates it
-  if (!append || overwrite || !dbExistsTable(conn, name)) {
-    if (is.null(field.types)) {
-      combined_field_types <- lapply(value, dbDataType, dbObj = conn)
-    } else {
-      combined_field_types <- rep("", length(value))
-      names(combined_field_types) <- names(value)
-      field_types_idx <- match(names(field.types), names(combined_field_types))
-      stopifnot(!any(is.na(field_types_idx)))
-      combined_field_types[field_types_idx] <- field.types
-      values_idx <- setdiff(seq_along(value), field_types_idx)
-      combined_field_types[values_idx] <- lapply(value[values_idx], dbDataType, dbObj = conn)
+  write <- function() {
+    if (overwrite) {
+      # Only a missing table is fine, any other error is passed on
+      dbRemoveTable(conn, name, temporary = temporary, fail_if_missing = FALSE)
     }
 
-    dbCreateTable(
-      conn = conn,
-      name = name,
-      fields = combined_field_types,
-      temporary = temporary
-    )
+    value <- sqlRownamesToColumn(value, row.names)
+    # Factors are written as strings without the warning that dbBind() gives
+    is_factor <- vapply(value, is.factor, logical(1))
+    value[is_factor] <- lapply(value[is_factor], as.character)
+
+    # Appending to a table that doesn't exist creates it
+    if (!append || overwrite || !dbExistsTable(conn, name)) {
+      if (is.null(field.types)) {
+        combined_field_types <- lapply(value, dbDataType, dbObj = conn)
+      } else {
+        combined_field_types <- rep("", length(value))
+        names(combined_field_types) <- names(value)
+        field_types_idx <- match(names(field.types), names(combined_field_types))
+        stopifnot(!any(is.na(field_types_idx)))
+        combined_field_types[field_types_idx] <- field.types
+        values_idx <- setdiff(seq_along(value), field_types_idx)
+        combined_field_types[values_idx] <- lapply(value[values_idx], dbDataType, dbObj = conn)
+      }
+
+      dbCreateTable(
+        conn = conn,
+        name = name,
+        fields = combined_field_types,
+        temporary = temporary
+      )
+    }
+
+    if (nrow(value) > 0) {
+      dbAppendTable(conn, name, value)
+    }
   }
 
-  if (nrow(value) > 0) {
-    dbAppendTable(conn, name, value)
+  # Dropping, creating, and filling the table happen together or not at all.
+  # Inside a transaction of the caller, the caller decides.
+  if (conn@state$in_transaction) {
+    write()
+  } else {
+    dbWithTransaction(conn, write())
   }
 
   invisible(TRUE)
