@@ -12,14 +12,20 @@
 # In-memory databases are never shared: each connection gets its own.
 kazam_databases <- new.env(parent = emptyenv())
 
-# The registry key for a database file: an absolute path.
-# normalizePath() returns a relative path for a file that doesn't exist yet,
-# so the directory, which must exist, is normalized instead.
+# The registry key for a database file: an absolute path, `NA` for an in-memory database.
 kazam_store_key <- function(dbname) {
-  if (dbname == ":memory:") {
+  # An empty name means an in-memory database, as in duckdb
+  if (dbname %in% c("", ":memory:")) {
     return(NA_character_)
   }
-  file.path(normalizePath(dirname(dbname), mustWork = FALSE), basename(dbname))
+  if (file.exists(dbname)) {
+    # Resolves symbolic links, so that a link and its target share one database
+    normalizePath(dbname)
+  } else {
+    # normalizePath() returns a relative path for a file that doesn't exist yet,
+    # so the directory, which must exist, is normalized instead
+    file.path(normalizePath(dirname(dbname), mustWork = FALSE), basename(dbname))
+  }
 }
 
 # Opens a connection to the store, returns it with its registry key

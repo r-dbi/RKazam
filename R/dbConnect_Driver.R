@@ -1,7 +1,7 @@
 #' @rdname DBI
 #' @inheritParams DBI::dbConnect
 #' @param dbname The path to the database file,
-#'   or `":memory:"` (the default) for an in-memory database
+#'   or `":memory:"` (the default) or `""` for an in-memory database
 #'   that lives as long as the connection.
 #' @param bigint How to return 64-bit integers, see [DBI::dbConnect()].
 #' @usage NULL

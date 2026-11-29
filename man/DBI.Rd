@@ -262,7 +262,7 @@ For \code{dbBindArrow()}, values as a nanoarrow stream, with one column per quer
 or an existing \link[DBI:DBIConnection-class]{DBI::DBIConnection} object (in order to clone an existing connection).}
 
 \item{dbname}{The path to the database file,
-or \code{":memory:"} (the default) for an in-memory database
+or \code{":memory:"} (the default) or \code{""} for an in-memory database
 that lives as long as the connection.}
 
 \item{bigint}{How to return 64-bit integers, see \code{\link[DBI:dbConnect]{DBI::dbConnect()}}.}
