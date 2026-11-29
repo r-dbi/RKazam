@@ -9,3 +9,21 @@ test_that("the server answers unknown requests with an error reply", {
   expect_false(reply$ok)
   expect_match(reply$message, "nonsense")
 })
+
+test_that("sessions on the same name share a database", {
+  id1 <- kazam_server_request(NULL, list(op = "open_session", dbname = "test-shared"))$session
+  id2 <- kazam_server_request(NULL, list(op = "open_session", dbname = "test-shared"))$session
+  expect_false(identical(id1, id2))
+  session1 <- get(id1, envir = kazam_server_sessions)
+  session2 <- get(id2, envir = kazam_server_sessions)
+  expect_identical(session1$database, session2$database)
+  expect_false(identical(session1$temp_tables, session2$temp_tables))
+})
+
+test_that("each in-memory session gets a private database", {
+  id1 <- kazam_server_request(NULL, list(op = "open_session", dbname = ":memory:"))$session
+  id2 <- kazam_server_request(NULL, list(op = "open_session", dbname = ":memory:"))$session
+  session1 <- get(id1, envir = kazam_server_sessions)
+  session2 <- get(id2, envir = kazam_server_sessions)
+  expect_false(identical(session1$database, session2$database))
+})

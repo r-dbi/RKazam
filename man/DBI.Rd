@@ -152,7 +152,7 @@
 
 \S4method{dbCommit}{KazamConnection}(conn, ...)
 
-\S4method{dbConnect}{KazamDriver}(drv, ...)
+\S4method{dbConnect}{KazamDriver}(drv, dbname = ":memory:", ...)
 
 \S4method{dbDataType}{KazamConnection,ANY}(dbObj, obj, ...)
 
@@ -275,6 +275,10 @@ For \code{dbBindArrow()}, values as a nanoarrow stream, with one column per quer
 
 \item{drv}{An object that inherits from \link[DBI:DBIDriver-class]{DBI::DBIDriver},
 or an existing \link[DBI:DBIConnection-class]{DBI::DBIConnection} object (in order to clone an existing connection).}
+
+\item{dbname}{The name of the database.
+Connections to the same name share the same database.
+The default, \code{":memory:"}, gives each connection a private database of its own.}
 
 \item{dbObj}{A object inheriting from \link[DBI:DBIDriver-class]{DBI::DBIDriver}
 or \link[DBI:DBIConnection-class]{DBI::DBIConnection}}
