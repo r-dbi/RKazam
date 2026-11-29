@@ -231,6 +231,8 @@ test_that("bound values are used by the next execution, which starts over", {
   expect_identical(kazam_client_row_count(stmt), 2L)
 
   kazam_client_bind(stmt, list(list(type = "DOUBLE", value = 3.5)))
+  expect_false(kazam_client_has_completed(stmt))
+  expect_identical(kazam_client_row_count(stmt), 0L)
   kazam_client_execute(stmt)
   expect_false(kazam_client_has_completed(stmt))
   expect_identical(kazam_client_row_count(stmt), 0L)

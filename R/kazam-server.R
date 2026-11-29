@@ -1055,6 +1055,11 @@ kazam_sql_common_type <- function(a, b, comparison = FALSE) {
     # The wider of the two, in the order of kazam_sql_numeric_types.
     return(numeric[max(match(c(a, b), numeric))])
   }
+  if (all(c(a, b) %in% c("BOOLEAN", numeric))) {
+    # A BOOLEAN that meets a number counts as 0 or 1, as in duckdb,
+    # so that TRUE = 1 is true: DBI writes logical literals as 1 and 0.
+    return(setdiff(c(a, b), "BOOLEAN"))
+  }
   if (all(c(a, b) %in% c(numeric, "VARCHAR"))) {
     # A comparison reads the text as a DOUBLE, whatever the type of the number,
     # so that '1.4' = 1 is false and '3000000000' > 5 is true.
@@ -2121,6 +2126,8 @@ kazam_server_statement <- function(session, statement) {
 # `params` is a list with one typed value per placeholder, see "SQL: values",
 # each with one element per row of the batch, all of the same length.
 # Executing runs the statement once for each row, see kazam_server_execute().
+# Like executemany() in RSQLite, a batch is not atomic:
+# if a row fails, the rows before it have already changed the database.
 # Binding forgets any previous result: the statement must be executed again.
 kazam_server_bind <- function(session, statement, params) {
   session <- kazam_server_session(session)
@@ -2201,7 +2208,7 @@ kazam_server_execute <- function(session, statement) {
         integer()
       )
     } else {
-      result <- Reduce(kazam_sql_union, results)
+      result <- kazam_sql_stack(results)
     }
     # A column of NULLs has no type of its own; clients see it as BOOLEAN,
     # the type of NA in R.
@@ -2219,6 +2226,30 @@ kazam_server_execute <- function(session, statement) {
     rows_affected = rows_affected,
     completed = !is_query
   )
+}
+
+# Stacks the rows of the results of a batch, like a UNION ALL of all of them.
+# The results usually share their types, but a column may differ,
+# for example NULL in one result and INTEGER in another:
+# the common type of each column is found first,
+# so that each column is converted and combined only once.
+kazam_sql_stack <- function(results) {
+  first <- results[[1]]
+  columns <- lapply(seq_along(first$names), function(j) {
+    types <- vapply(results, function(r) r$types[[j]], character(1))
+    type <- Reduce(kazam_sql_common_type, types)
+    parts <- lapply(results, function(r) {
+      unclass(kazam_sql_cast(
+        list(type = r$types[[j]], value = r$columns[[j]]),
+        type
+      ))
+    })
+    list(type = type, value = kazam_sql_column(type, do.call(c, parts)))
+  })
+  first$types <- vapply(columns, function(v) v$type, character(1))
+  first$columns <- lapply(columns, function(v) v$value)
+  first$nrow <- as.integer(sum(vapply(results, function(r) r$nrow, numeric(1))))
+  first
 }
 
 # The values of row `i` of a batch, as the evaluator expects them:

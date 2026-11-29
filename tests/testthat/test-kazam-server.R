@@ -1010,6 +1010,37 @@ test_that("binding checks the number, types, and lengths of values", {
   expect_match(reply$message, "not been executed")
 })
 
+test_that("BOOLEAN meets numbers as 0 or 1", {
+  expect_identical(kazam_sql_common_type("BOOLEAN", "INTEGER"), "INTEGER")
+  expect_identical(kazam_sql_common_type("DOUBLE", "BOOLEAN"), "DOUBLE")
+  expect_identical(
+    kazam_test_query("SELECT TRUE = 1 AS a, FALSE < 0.5 AS b")$columns,
+    list(TRUE, TRUE)
+  )
+})
+
+test_that("the results of a batch are stacked with common column types", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+  request <- function(...) kazam_server_request(id, list(...))
+  statement <- request(
+    op = "prepare",
+    sql = "SELECT CASE WHEN ? THEN 1 ELSE NULL END AS a"
+  )$statement
+  request(
+    op = "bind",
+    statement = statement,
+    params = list(list(type = "BOOLEAN", value = c(FALSE, TRUE)))
+  )
+  reply <- request(op = "execute", statement = statement)
+  expect_identical(reply$columns$types, "INTEGER")
+  reply <- request(op = "fetch", statement = statement, n = -1)
+  expect_identical(reply$columns, list(c(NA, 1L)))
+})
+
 test_that("server op tables lists temporary and shared tables as stored", {
   a <- kazam_test_session("kazam-test-tables")
   b <- kazam_test_session("kazam-test-tables")

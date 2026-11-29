@@ -416,7 +416,10 @@ test_that("dbBind() checks params, and binding again starts over", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
   res <- dbSendQuery(con, "SELECT ? AS a, ? AS b")
-  expect_error(dbBind(res, 1:2), "must be a list")
+  expect_error(dbBind(res, sum), "must be a list")
+  # An atomic vector holds one value per placeholder.
+  dbBind(res, c(1.5, 2.5))
+  expect_identical(dbFetch(res), data.frame(a = 1.5, b = 2.5))
   expect_error(dbBind(res, list(1)), "2 placeholders, but `params` has 1")
   expect_error(dbBind(res, list(a = 1, b = 2)), "must not be named")
   expect_error(dbBind(res, list(1, 2:3)), "same length")
@@ -452,6 +455,19 @@ test_that("params = binds right away, also for statements", {
   # A failed bind leaves no open result behind.
   expect_error(dbGetQuery(con, "SELECT ?", params = list(1, 2)))
   expect_silent(dbClearResult(dbSendQuery(con, "SELECT 1")))
+})
+
+test_that("logical values compare with numbers as 0 and 1", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  expect_identical(
+    dbGetQuery(
+      con,
+      "SELECT ? = 1 AS a, ? = 0 AS b, TRUE = 1 AS c",
+      params = list(TRUE, FALSE)
+    ),
+    data.frame(a = TRUE, b = TRUE, c = TRUE)
+  )
 })
 
 test_that("dbListTables() lists tables, also temporary ones", {
