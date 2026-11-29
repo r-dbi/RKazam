@@ -234,3 +234,8 @@ Fix the first failure in a run before looking at the others.
    and otherwise asks the new client verb `kazam_client_has_completed()`.
    The client answers from what the server said with the last `fetch` reply, without a request of its own; the server is unchanged.
    DBItest's `has_completed_*` tests now pass, except `has_completed_statement`, which waits for `dbSendStatement()`; no skip args change.
+
+14. [#153](https://github.com/r-dbi/RKazam/pull/153):
+   implement `dbIsValid()` for results through `glue_result_is_valid()`, which asks the new client verb `kazam_client_statement_is_open()`:
+   a result is valid until it is cleared, replaced by a newer query, or its connection is closed, and the check never fails.
+   `send_query_only_one_result_set` now clears its results and passes, so its skip arg is removed; the server is unchanged.
