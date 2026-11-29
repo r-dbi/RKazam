@@ -21,10 +21,26 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
-    # TODO: Remove when dbBegin() is implemented
-    # (begin_write_commit_1 writes the table, then skips at dbBegin(),
-    # so begin_write_commit_2 finds the table without the committed row)
+    # TODO: Remove when dbCommit() is implemented.
+    # These tests begin a transaction on the connection that all tests share
+    # and then skip at the dbCommit() stub, which leaves the transaction open:
+    # later tests would run inside it, and their dbBegin() would fail.
+    # (begin_write_commit_2 would also miss the row that _1 did not commit.)
+    "begin_commit_return_value",
+    "begin_commit",
+    "begin_begin",
     "begin_write_commit",
+    "with_transaction_return_value",
+    "with_transaction_success",
+    "with_transaction_side_effects",
+    # TODO: Remove when dbRollback() is implemented.
+    # Same reason: these skip at the dbRollback() stub, inside a transaction.
+    "begin_rollback_return_value",
+    "begin_rollback",
+    "begin_write_rollback",
+    "with_transaction_error_nested",
+    "with_transaction_failure",
+    "with_transaction_break",
     # Kazam server: BIGINT is stored as a double, exact only up to 2^53,
     # so 64-bit integers beyond that cannot be returned without loss
     "data_64_bit_lossless",
