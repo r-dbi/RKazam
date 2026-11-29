@@ -1,4 +1,6 @@
-# Runs a transaction command in the store and updates the transaction state
+# Runs a transaction command in the store and updates the transaction state.
+# Only dbBegin(), dbCommit(), and dbRollback() update the state:
+# a transaction started with `dbExecute(con, "BEGIN")` goes unnoticed.
 kazam_transaction <- function(conn, sql, expect_open, in_transaction) {
   store <- kazam_store(conn)
   if (conn@state$in_transaction != expect_open) {

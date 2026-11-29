@@ -300,7 +300,7 @@ table doesn't exist.}
 
 \item{statement}{a character string containing SQL.}
 
-\item{immediate}{Ignored, SQLite does not distinguish between
+\item{immediate}{Ignored, DuckDB does not distinguish between
 direct and prepared execution.}
 
 \item{value}{A \link{data.frame} (or coercible to data.frame).}

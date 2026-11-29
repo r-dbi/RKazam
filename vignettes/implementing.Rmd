@@ -19,7 +19,7 @@ Each step below links to its commit, so the history of the package doubles as a 
 The data lives in a [DuckDB](https://duckdb.org) database held by the duckdb package inside the connection object.
 RKazam implements each DBI method itself:
 connection state, validity, quoting, type mapping, result bookkeeping, row counts, binding, transactions, and the table helpers.
-Only the execution of SQL is passed on to DuckDB.
+Only the execution of SQL and the conversion of data are passed on to DuckDB.
 A back end for a real database would replace those calls with calls into a client library or a network protocol,
 and keep everything else.
 
@@ -281,6 +281,35 @@ tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9647 ]`.
 - The default `dbGetInfo()` in DBI expects a slot that only DBI's own Arrow results have, and DBItest does not test it.
 
 
+### Review fixes
+
+A review of the finished pull request found problems that DBItest does not cover.
+Each fix comes with a test of its own, in `tests/testthat/test-store.R`, `test-result.R`, and `test-tables.R`.
+
+- [fc8dcf2](https://github.com/r-dbi/RKazam/commit/fc8dcf2df7f282d0f60f6226c321350724e70dac):
+  the registry of database files used `normalizePath()` as key,
+  which returns a relative path for a file that does not exist yet.
+  A second connection to a new file with a relative path then failed, and so did `dbDisconnect()`.
+  The key now combines the normalized directory with the file name, and it is kept in the connection.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9651 ]`.
+- [2fb7f55](https://github.com/r-dbi/RKazam/commit/2fb7f5580e55d805fc8c5184b5e45fb0c2f2adad):
+  a query whose parameters could not be bound stayed registered as the open result set,
+  and the next query warned about it.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9654 ]`.
+- [f93ac7a](https://github.com/r-dbi/RKazam/commit/f93ac7ab84a4e2a60d12377e06f9c5ea5ef2a6f9):
+  RKazam requires R 4.2.0, like duckdb, and the skip of `connect_format` for R < 3.6 is gone.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9654 ]`.
+- [adc15e4](https://github.com/r-dbi/RKazam/commit/adc15e4eb11882d897d04b47e57e46834ad769aa):
+  `dbWriteTable()` with `overwrite = TRUE` swallowed every error while dropping the old table,
+  and lost the old table when writing the new one failed.
+  Now only a missing table is fine, and the whole write runs in one transaction unless the caller has opened one.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9657 ]`.
+- [de506d6](https://github.com/r-dbi/RKazam/commit/de506d6bf631c55fcbba749d28dfe10ced429683):
+  `dbFetch()` took any missing value as `n = NA`, `NA_character_` included.
+  Tests: `[ FAIL 0 | WARN 0 | SKIP 7 | PASS 9659 ]`.
+- The last commit fixes wording in the documentation and adds the limitations below.
+
+
 ## Remaining skips
 
 None of the remaining skips is caused by an unimplemented method.
@@ -293,8 +322,7 @@ None of the remaining skips is caused by an unimplemented method.
   The duckdb package skips these tests too.
 - Six Arrow round trips of 64-bit integers skip inside DBItest with "Internal: Need to enhance test_arrow_roundtrip()".
   They skip for every back end, RSQLite included.
-- Two conditional entries from the template are inactive with current versions:
-  `connect_format` for R < 3.6, and `reexport` for DBItest < 1.7.2.
+- A conditional entry from the template skips `reexport` for DBItest < 1.7.2, it is inactive with current versions.
 
 
 ## Deviations from the instructions
@@ -329,13 +357,20 @@ These are the places where the implementation deviates from them, and why.
 - The commits were meant to be one per method family.
   Three `fix:` commits repair problems found later: a missing import and a missing alias, found by continuous integration,
   and an ambiguous method dispatch.
+  The review fixes are separate commits too.
+- The template declared R 3.0.0 as minimum, RKazam now requires R 4.2.0, because duckdb does.
 - The test counts before the first step differ from those of an earlier run of the stubs,
   because the count depends on whether the package is installed.
   All counts here are taken with the package installed.
 
 
-## Limitations
+## Known limitations
 
 - A connection to a file that is garbage collected without `dbDisconnect()` keeps the database instance open until the R session ends.
+- `dbExistsTable()` and `dbListObjects()` compare table names case-sensitively,
+  while DuckDB treats unquoted identifiers case-insensitively:
+  a table created as `"Tbl"` is not found as `"tbl"`, although a query on `tbl` reads it.
+- The connection tracks transactions only through `dbBegin()`, `dbCommit()`, and `dbRollback()`.
+  A transaction started with `dbExecute(con, "BEGIN")` goes unnoticed, so `dbBegin()` then fails in the store, not in RKazam.
 - Arrow results count their rows in the store, not in RKazam.
 - Named placeholders such as `$name` are not supported, because the duckdb client rejects named parameters.

@@ -20,6 +20,8 @@ kazam_list_tables <- function(conn, table = NULL, schema = NA_character_) {
   sql <- "SELECT DISTINCT table_name FROM information_schema.tables WHERE TRUE"
   params <- list()
   if (!is.null(table)) {
+    # Case-sensitive, unlike unquoted identifiers in DuckDB:
+    # a table created as "Tbl" is not found as "tbl"
     sql <- paste0(sql, " AND table_name = ?")
     params <- c(params, table)
   }

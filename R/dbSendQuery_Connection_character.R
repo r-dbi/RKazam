@@ -1,6 +1,6 @@
 #' @rdname DBI
 #' @inheritParams DBI::dbSendQuery
-#' @param immediate Ignored, SQLite does not distinguish between
+#' @param immediate Ignored, DuckDB does not distinguish between
 #'   direct and prepared execution.
 #' @usage NULL
 dbSendQuery_KazamConnection_character <- function(conn, statement, ..., params = NULL, immediate = NULL) {

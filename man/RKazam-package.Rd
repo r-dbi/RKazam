@@ -6,7 +6,7 @@
 \alias{RKazam-package}
 \title{RKazam: Boilerplate for implementing a DBI back end}
 \description{
-A dummy DBI back end that provides access to a hypothetical data source named "Kazam", intended to be used as boilerplate for implementing DBI back ends from scratch.
+A minimal DBI back end that provides access to a hypothetical data source named "Kazam", stored in a DuckDB database, intended to be used as boilerplate for implementing DBI back ends from scratch.
 }
 \seealso{
 Useful links:

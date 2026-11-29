@@ -6,9 +6,9 @@ Authors@R: c(
            comment = c(ORCID = "0000-0002-1416-3412")),
     person("R Consortium", role = "fnd")
   )
-Description: A dummy DBI back end that provides access to a hypothetical
-    data source named "Kazam", intended to be used as boilerplate for
-    implementing DBI back ends from scratch.
+Description: A minimal DBI back end that provides access to a hypothetical
+    data source named "Kazam", stored in a DuckDB database, intended to be
+    used as boilerplate for implementing DBI back ends from scratch.
 License: CC0
 URL: https://rkazam.r-dbi.org, https://github.com/r-dbi/RKazam
 Depends: 
