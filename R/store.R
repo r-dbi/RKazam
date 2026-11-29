@@ -18,6 +18,16 @@ kazam_store_key <- function(dbname) {
   if (dbname %in% c("", ":memory:")) {
     return(NA_character_)
   }
+  # Follows symbolic links, also dangling ones, for which file.exists() is FALSE.
+  # Sys.readlink() gives "" for a file that is no link, and NA for one that does not exist.
+  # The limit guards against cycles.
+  for (i in seq_len(20)) {
+    target <- Sys.readlink(dbname)
+    if (is.na(target) || !nzchar(target)) {
+      break
+    }
+    dbname <- if (startsWith(target, "/")) target else file.path(dirname(dbname), target)
+  }
   if (file.exists(dbname)) {
     # Resolves symbolic links, so that a link and its target share one database
     normalizePath(dbname)
