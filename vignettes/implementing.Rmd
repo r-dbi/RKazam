@@ -280,3 +280,7 @@ Fix the first failure in a run before looking at the others.
    replace the template's `dbExistsTable()`, which queried `COUNT(*)` and turned every error into `FALSE`, with `glue_exists_table()`.
    Glue turns plain, quoted, and `Id` names into the plain table name, and the new client verb `kazam_client_table_exists()` sends a `table_exists` request, which the server resolves like statements do: regardless of case, temporary tables first;
    `dbWriteTable(append = TRUE)` now creates a missing table, and the `dbExistsTable()` skip group is gone, except `begin_write_commit`, which waits for `dbBegin()`.
+23. [#162](https://github.com/r-dbi/RKazam/pull/162):
+   implement `dbListFields()` for names and `Id`s through `glue_list_fields()` and the new client verb `kazam_client_table_columns()`, which sends a `table_columns` request.
+   The server answers from its catalog with the column names as stored and in order, or with an error for a missing table;
+   `glue_table_name()` now rejects an empty name with its own message, and no skip args changed.
