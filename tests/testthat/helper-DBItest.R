@@ -33,6 +33,9 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # the test skips there without clearing its result,
     # which stays open on the shared connection, and the next test warns
     "arrow_send_query_trivial",
+    # TODO: Remove when dbBind(ResultArrow) is implemented:
+    # the test skips there, and its clean-up warns about the open result
+    "arrow_send_query_schema_stable",
     NULL
   )
 )
