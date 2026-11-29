@@ -13,7 +13,23 @@ dbConnect_KazamDriver <- function(
   if (!is.character(dbname) || length(dbname) != 1 || is.na(dbname)) {
     stop("`dbname` must be a single string.", call. = FALSE)
   }
-  bigint <- match.arg(bigint)
+  bigint_choices <- eval(formals()$bigint)
+  if (identical(bigint, bigint_choices)) {
+    bigint <- bigint_choices[[1]]
+  }
+  if (
+    !is.character(bigint) ||
+      length(bigint) != 1 ||
+      is.na(bigint) ||
+      !(bigint %in% bigint_choices)
+  ) {
+    stop(
+      "`bigint` must be one of ",
+      paste0('"', bigint_choices, '"', collapse = ", "),
+      ".",
+      call. = FALSE
+    )
+  }
   if (bigint == "integer64" && !requireNamespace("bit64", quietly = TRUE)) {
     stop("`bigint = \"integer64\"` needs the bit64 package.", call. = FALSE)
   }

@@ -211,7 +211,7 @@ glue_bigint <- function(x, bigint) {
     numeric = {
       # Doubles are exact only up to 2^53:
       # beyond that, the value the server stored may differ from the one sent.
-      if (any(abs(x) > 2^53, na.rm = TRUE)) {
+      if (any(abs(x) >= 2^53, na.rm = TRUE)) {
         warning(
           "Values of 64-bit integers beyond 2^53 may be inexact.",
           call. = FALSE
@@ -219,7 +219,18 @@ glue_bigint <- function(x, bigint) {
       }
       x
     },
-    integer = suppressWarnings(as.integer(x)),
+    integer = {
+      # Values outside the range of R's 32-bit integers become NA,
+      # which must not pass unnoticed.
+      out <- suppressWarnings(as.integer(x))
+      if (any(is.na(out) & !is.na(x))) {
+        warning(
+          "Values of 64-bit integers out of the range of integer become NA.",
+          call. = FALSE
+        )
+      }
+      out
+    },
     integer64 = bit64::as.integer64(x),
     character = ifelse(
       is.na(x),

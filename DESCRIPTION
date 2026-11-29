@@ -18,8 +18,8 @@ Imports:
     methods,
     testthat
 Suggests: 
-    covr,
     bit64,
+    covr,
     DBItest (>= 1.8.2),
     knitr,
     rmarkdown
