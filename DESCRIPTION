@@ -39,7 +39,6 @@ Collate:
     'Connection.R'
     'Result.R'
     'ResultArrow.R'
-    'dbAppendTable_Connection_character_data.frame.R'
     'dbBegin_Connection.R'
     'dbBindArrow_ResultArrow.R'
     'dbBind_Result.R'

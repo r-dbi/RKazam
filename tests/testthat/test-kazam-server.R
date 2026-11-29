@@ -915,3 +915,97 @@ test_that("a temporary table shadows a shared one whose name differs only in cas
     list(a = "shared")
   )
 })
+
+test_that("a bound batch runs the statement once per row", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+  request <- function(...) kazam_server_request(id, list(...))
+  prepare <- function(sql) request(op = "prepare", sql = sql)$statement
+
+  query <- prepare("SELECT ? + 1 AS a, $2 AS b")
+  reply <- request(
+    op = "bind",
+    statement = query,
+    params = list(
+      list(type = "INTEGER", value = 1:3),
+      list(type = "VARCHAR", value = c("x", NA, "z"))
+    )
+  )
+  expect_true(reply$ok)
+  reply <- request(op = "execute", statement = query)
+  expect_identical(
+    reply$columns,
+    list(names = c("a", "b"), types = c("INTEGER", "VARCHAR"))
+  )
+  reply <- request(op = "fetch", statement = query, n = -1)
+  expect_identical(reply$columns, list(2:4, c("x", NA, "z")))
+
+  # An empty batch gives no rows, but the columns of the result.
+  request(
+    op = "bind",
+    statement = query,
+    params = list(
+      list(type = "INTEGER", value = integer()),
+      list(type = "VARCHAR", value = character())
+    )
+  )
+  reply <- request(op = "execute", statement = query)
+  expect_identical(reply$columns$names, c("a", "b"))
+  expect_identical(request(op = "fetch", statement = query, n = -1)$nrow, 0L)
+
+  # Rows affected add up.
+  request(op = "execute", statement = prepare("CREATE TABLE t (a INTEGER)"))
+  insert <- prepare("INSERT INTO t VALUES (?)")
+  request(
+    op = "bind",
+    statement = insert,
+    params = list(list(type = "INTEGER", value = c(1L, NA, 3L)))
+  )
+  expect_identical(
+    request(op = "execute", statement = insert)$rows_affected,
+    3L
+  )
+})
+
+test_that("binding checks the number, types, and lengths of values", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+  request <- function(...) kazam_server_request(id, list(...))
+  statement <- request(op = "prepare", sql = "SELECT ?, ?")$statement
+  bind <- function(params) {
+    request(op = "bind", statement = statement, params = params)
+  }
+
+  reply <- bind(list(list(type = "INTEGER", value = 1L)))
+  expect_false(reply$ok)
+  expect_match(reply$message, "needs 2 values, not 1")
+  reply <- bind(list(
+    list(type = "INTEGER", value = 1L),
+    list(type = "FANCY", value = 1L)
+  ))
+  expect_match(reply$message, "known type")
+  reply <- bind(list(
+    list(type = "INTEGER", value = 1L),
+    list(type = "INTEGER", value = 1:2)
+  ))
+  expect_match(reply$message, "same length")
+
+  # Binding forgets the previous result.
+  bind(list(
+    list(type = "INTEGER", value = 1L),
+    list(type = "INTEGER", value = 2L)
+  ))
+  request(op = "execute", statement = statement)
+  bind(list(
+    list(type = "INTEGER", value = 1L),
+    list(type = "INTEGER", value = 2L)
+  ))
+  reply <- request(op = "fetch", statement = statement, n = -1)
+  expect_match(reply$message, "not been executed")
+})

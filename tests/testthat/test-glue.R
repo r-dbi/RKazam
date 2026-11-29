@@ -385,3 +385,71 @@ test_that("glue_rows_affected() reports changed rows until the result is cleared
   expect_identical(DBI::dbGetRowsAffected(res), 0L)
   dbClearResult(res)
 })
+
+test_that("glue_param() converts R vectors to typed values in server storage", {
+  expect_identical(
+    glue_param(c(TRUE, NA)),
+    list(type = "BOOLEAN", value = c(TRUE, NA))
+  )
+  expect_identical(glue_param(factor("a")), list(type = "VARCHAR", value = "a"))
+  expect_identical(glue_param(I(1:2)), list(type = "INTEGER", value = 1:2))
+  expect_identical(
+    glue_param(as.Date("1970-01-03")),
+    list(type = "DATE", value = 2)
+  )
+  expect_identical(
+    glue_param(as.POSIXct("1970-01-01 01:00:00", tz = "Europe/Zurich")),
+    list(type = "TIMESTAMP", value = 0)
+  )
+  expect_identical(
+    glue_param(as.difftime(2, units = "mins")),
+    list(type = "TIME", value = 120)
+  )
+  expect_identical(
+    glue_param(list(as.raw(1), NULL)),
+    list(type = "BLOB", value = list(as.raw(1), NULL))
+  )
+  expect_error(glue_param(list(1)), "Can't map")
+})
+
+test_that("dbBind() checks params, and binding again starts over", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  res <- dbSendQuery(con, "SELECT ? AS a, ? AS b")
+  expect_error(dbBind(res, 1:2), "must be a list")
+  expect_error(dbBind(res, list(1)), "2 placeholders, but `params` has 1")
+  expect_error(dbBind(res, list(a = 1, b = 2)), "must not be named")
+  expect_error(dbBind(res, list(1, 2:3)), "same length")
+  expect_identical(dbBind(res, list(1:2, c("x", "y"))), res)
+  expect_identical(dbFetch(res, 1), data.frame(a = 1L, b = "x"))
+  expect_warning(dbBind(res, list(3L, factor("z"))), "Factors")
+  expect_identical(dbFetch(res), data.frame(a = 3L, b = "z"))
+  expect_identical(dbGetRowCount(res), 1L)
+  dbClearResult(res)
+  expect_error(dbBind(res, list(1, 2)), "cleared")
+
+  res <- dbSendQuery(con, "SELECT 1")
+  expect_error(dbBind(res, list()), "no placeholders")
+  dbClearResult(res)
+})
+
+test_that("params = binds right away, also for statements", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a INTEGER, b DATE)")
+  expect_identical(
+    dbExecute(
+      con,
+      "INSERT INTO t VALUES ($1, $2)",
+      params = list(1:2, as.Date(c("2020-01-01", NA)))
+    ),
+    2L
+  )
+  expect_identical(
+    dbGetQuery(con, "SELECT b FROM t WHERE a = ?", params = list(1L)),
+    data.frame(b = as.Date("2020-01-01"))
+  )
+  # A failed bind leaves no open result behind.
+  expect_error(dbGetQuery(con, "SELECT ?", params = list(1, 2)))
+  expect_silent(dbClearResult(dbSendQuery(con, "SELECT 1")))
+})
