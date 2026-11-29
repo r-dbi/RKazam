@@ -1801,18 +1801,20 @@ kazam_server_find_table <- function(session, name) {
 
 # The names of the tables that a session sees, as stored:
 # its temporary tables, then the tables of the database.
-# A temporary table that hides a database table of the same name
-# is listed once.
+# Names are case-insensitive, so a temporary table hides
+# a database table whose name differs only in case;
+# the hidden table cannot be reached and is not listed.
 # Like the catalog queries of a real server
 # (sqlite_master in SQLite, information_schema in duckdb),
 # this reads the catalog, not the tables themselves.
 kazam_server_tables <- function(session) {
   session <- kazam_server_session(session)
-  names <- unlist(
-    lapply(kazam_server_table_scopes(session), ls, all.names = TRUE),
-    use.names = FALSE
-  )
-  list(ok = TRUE, tables = unique(as.character(names)))
+  names <- character()
+  for (tables in kazam_server_table_scopes(session)) {
+    keys <- ls(tables, all.names = TRUE)
+    names <- c(names, keys[!(tolower(keys) %in% tolower(names))])
+  }
+  list(ok = TRUE, tables = names)
 }
 
 # Stores a table, replacing any previous version.

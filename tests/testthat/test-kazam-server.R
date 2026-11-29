@@ -1031,6 +1031,13 @@ test_that("server op tables lists temporary and shared tables as stored", {
   expect_setequal(tables(a), c("Shared", "temp"))
   expect_identical(tables(b), "Shared")
 
+  # Names are case-insensitive: a temporary table also hides a shared one
+  # whose name differs only in case, and only the reachable one is listed.
+  kazam_test_run(a, "DROP TABLE \"Shared\"")
+  kazam_test_run(a, "CREATE TEMPORARY TABLE \"shared\" (a INTEGER)")
+  expect_setequal(tables(a), c("shared", "temp"))
+  expect_identical(tables(b), "Shared")
+
   reply <- kazam_server_request("session-0", list(op = "tables"))
   expect_false(reply$ok)
   expect_match(reply$message, "not open")
