@@ -76,11 +76,13 @@ kazam_send <- function(conn, statement, params, is_statement, arrow = FALSE) {
 # Clears the open result set of a connection, if any, with a warning
 kazam_clear_open_result <- function(conn, message) {
   res <- conn@state$result
-  if (!is.null(res) && dbIsValid(res)) {
-    warning(message, call. = FALSE)
-    dbClearResult(res)
-  }
   conn@state$result <- NULL
+  if (!is.null(res) && dbIsValid(res)) {
+    # Clear first, then warn:
+    # a handler that ends the call at the warning must not leave the result open
+    dbClearResult(res)
+    warning(message, call. = FALSE)
+  }
 }
 
 # Clears a result set, shared by the methods for KazamResult and KazamResultArrow

@@ -86,7 +86,14 @@ dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value,
   if (conn@state$in_transaction) {
     write()
   } else {
-    dbWithTransaction(conn, write())
+    # Not dbWithTransaction(), which rolls back only on errors:
+    # on.exit() also rolls back when a handler for a warning ends the call early.
+    dbBegin(conn)
+    committed <- FALSE
+    on.exit(if (!committed && dbIsValid(conn)) dbRollback(conn), add = TRUE)
+    write()
+    dbCommit(conn)
+    committed <- TRUE
   }
 
   invisible(TRUE)
