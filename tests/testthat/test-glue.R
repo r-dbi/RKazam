@@ -75,3 +75,17 @@ test_that("disconnecting closes the client handle and forgets it", {
   # A connection without a client handle has nothing to close.
   expect_silent(glue_disconnect(con))
 })
+
+test_that("connection info reports the server version and the database name", {
+  con <- DBI::dbConnect(Kazam(), dbname = "test-info")
+  info <- DBI::dbGetInfo(con)
+  expect_identical(
+    info$db.version,
+    kazam_client_server_version(con@state$client)
+  )
+  expect_identical(info$dbname, "test-info")
+  expect_true(all(is.na(unlist(info[c("username", "host", "port")]))))
+  expect_false("password" %in% names(info))
+  DBI::dbDisconnect(con)
+  expect_error(DBI::dbGetInfo(con), "closed")
+})

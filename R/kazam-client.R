@@ -108,3 +108,10 @@ kazam_client_disconnect <- function(con) {
   kazam_client_request(con$session, list(op = "close_session"))
   invisible(con)
 }
+
+# Like PQserverVersion() in libpq, reports the version of the server
+# that a connection talks to, which may differ from the client's own version.
+# The client asks the server instead of assuming that both are the same.
+kazam_client_server_version <- function(con) {
+  kazam_client_request(con$session, list(op = "server_version"))$version
+}
