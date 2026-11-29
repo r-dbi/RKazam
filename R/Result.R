@@ -16,6 +16,9 @@ setClass(
   contains = "DBIResult",
   slots = list(
     connection = "KazamConnection",
-    statement = "character"
+    statement = "character",
+    # TODO: Keep the state of the result set in this environment,
+    # so that all copies of a result see that it has been cleared
+    state = "environment"
   )
 )
