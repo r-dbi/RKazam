@@ -3,7 +3,11 @@
 #' @usage NULL
 show_KazamConnection <- function(object) {
   cat("<KazamConnection>\n")
-  # TODO: Print more details
+  if (dbIsValid(object)) {
+    cat("  Path: ", object@dbname, "\n", sep = "")
+  } else {
+    cat("  DISCONNECTED\n")
+  }
 }
 #' @rdname DBI
 #' @export

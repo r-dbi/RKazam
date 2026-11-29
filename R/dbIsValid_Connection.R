@@ -2,8 +2,11 @@
 #' @inheritParams DBI::dbIsValid
 #' @usage NULL
 dbIsValid_KazamConnection <- function(dbObj, ...) {
-  # TODO: Implement
-  TRUE
+  store <- dbObj@state$store
+  # The store is `NULL` after `dbDisconnect()`.
+  # A serialized and restored connection still has a store object,
+  # but its handle to the database is no longer valid.
+  !is.null(store) && DBI::dbIsValid(store)
 }
 #' @rdname DBI
 #' @export

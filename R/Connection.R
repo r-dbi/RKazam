@@ -1,9 +1,15 @@
 #' @include Driver.R
 NULL
 
-KazamConnection <- function() {
-  # TODO: Add arguments
-  new("KazamConnection")
+KazamConnection <- function(dbname, store, bigint) {
+  # Mutable state lives in an environment:
+  # S4 objects are copied on modification,
+  # but all copies of a connection must see that it has been closed.
+  state <- new.env(parent = emptyenv())
+  # The DuckDB connection that executes the SQL, `NULL` after disconnecting
+  state$store <- store
+
+  new("KazamConnection", dbname = dbname, bigint = bigint, state = state)
 }
 
 #' @rdname DBI
@@ -12,9 +18,21 @@ setClass(
   "KazamConnection",
   contains = "DBIConnection",
   slots = list(
-    # TODO: Add slots
+    dbname = "character",
+    bigint = "character",
+    state = "environment"
   )
 )
+
+# Returns the store of a valid connection, fails for an invalid one.
+# Every method that talks to the database goes through this function,
+# so that it fails with a clear error message for a closed connection.
+kazam_store <- function(conn) {
+  if (!dbIsValid(conn)) {
+    stop("Invalid connection.", call. = FALSE)
+  }
+  conn@state$store
+}
 
 #' @export
 DBI::dbIsReadOnly

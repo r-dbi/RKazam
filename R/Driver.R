@@ -9,14 +9,16 @@ NULL
 
 #' Kazam driver
 #'
-#' TBD.
+#' Creates a driver object for use with [DBI::dbConnect()].
+#' The data is stored in a DuckDB database, see the `dbname` argument
+#' of the [dbConnect()][DBI] method.
 #'
 #' @export
 #' @examples
-#' \dontrun{
-#' #' library(DBI)
-#' RKazam::Kazam()
-#' }
+#' library(DBI)
+#' con <- dbConnect(RKazam::Kazam())
+#' con
+#' dbDisconnect(con)
 Kazam <- function() {
   new("KazamDriver")
 }

@@ -4,9 +4,11 @@
 dbDisconnect_KazamConnection <- function(conn, ...) {
   if (!dbIsValid(conn)) {
     warning("Connection already closed.", call. = FALSE)
+    return(invisible(TRUE))
   }
 
-  # TODO: Free resources
+  kazam_store_close(conn@dbname, conn@state$store)
+  conn@state$store <- NULL
   invisible(TRUE)
 }
 #' @rdname DBI

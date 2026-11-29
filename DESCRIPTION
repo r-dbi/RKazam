@@ -74,3 +74,4 @@ Collate:
     'show_Connection.R'
     'show_Driver.R'
     'show_Result.R'
+    'store.R'
