@@ -270,3 +270,16 @@ test_that("kazam_client_table_exists() asks the server about a table", {
   kazam_client_disconnect(con)
   expect_error(kazam_client_table_exists(con, "t"), "not open")
 })
+
+test_that("kazam_client_table_columns() describes a table", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  stmt <- kazam_client_prepare(con, "CREATE TEMPORARY TABLE t (z DOUBLE, a DATE)")
+  kazam_client_execute(stmt)
+  kazam_client_finalize(stmt)
+  expect_identical(
+    kazam_client_table_columns(con, "t"),
+    list(names = c("z", "a"), types = c("DOUBLE", "DATE"))
+  )
+  expect_error(kazam_client_table_columns(con, "u"), "Table not found")
+})

@@ -1832,6 +1832,19 @@ kazam_server_table_exists <- function(session, name) {
   list(ok = TRUE, exists = !is.null(kazam_server_locate_table(session, name)))
 }
 
+# The column names of a table, as stored and in order,
+# found the same way as statements find tables.
+# Like a catalog query (PRAGMA table_info in SQLite), this reads only
+# the table's description, not its rows.
+kazam_server_table_columns <- function(session, name) {
+  session <- kazam_server_session(session)
+  if (!is.character(name) || length(name) != 1L || is.na(name)) {
+    kazam_server_error("A table name must be a single string.")
+  }
+  rel <- kazam_server_find_table(session, name)
+  list(ok = TRUE, names = rel$names, types = rel$types)
+}
+
 # Stores a table, replacing any previous version.
 # Stored tables carry no qualifiers: a query sets its own when it reads them.
 kazam_server_store_table <- function(home, name, rel) {
@@ -2346,6 +2359,7 @@ kazam_server_request <- function(session, request) {
       finalize = kazam_server_finalize(session, request$statement),
       tables = kazam_server_tables(session),
       table_exists = kazam_server_table_exists(session, request$name),
+      table_columns = kazam_server_table_columns(session, request$name),
       list(ok = FALSE, message = paste0("Unknown request: ", request$op))
     ),
     kazam_server_error = function(e) {

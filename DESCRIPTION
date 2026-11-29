@@ -72,6 +72,7 @@ Collate:
     'dbIsValid_Driver.R'
     'dbIsValid_Result.R'
     'dbIsValid_ResultArrow.R'
+    'dbListFields_Connection_Id.R'
     'dbListFields_Connection_character.R'
     'dbListObjects_Connection.R'
     'dbListTables_Connection.R'

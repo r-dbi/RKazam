@@ -1100,3 +1100,25 @@ test_that("server op table_exists resolves names like statements do", {
   reply <- kazam_server_request("session-0", list(op = "table_exists", name = "t"))
   expect_match(reply$message, "not open")
 })
+
+test_that("server op table_columns describes a table without reading it", {
+  a <- kazam_test_session("kazam-test-table-columns")
+  on.exit({
+    kazam_test_run(a, "DROP TABLE IF EXISTS shared")
+    kazam_server_request(a, list(op = "close_session"))
+  })
+  columns <- function(name) {
+    kazam_server_request(a, list(op = "table_columns", name = name))
+  }
+  kazam_test_run(a, "CREATE TABLE shared (b VARCHAR, a INTEGER)")
+  # Names as stored and in order; the table name matches regardless of case.
+  reply <- columns("SHARED")
+  expect_true(reply$ok)
+  expect_identical(reply$names, c("b", "a"))
+  expect_identical(reply$types, c("VARCHAR", "INTEGER"))
+
+  reply <- columns("missing")
+  expect_false(reply$ok)
+  expect_match(reply$message, "Table not found: missing")
+  expect_false(columns(NA)$ok)
+})
