@@ -214,6 +214,11 @@ glue_bind_statement <- function(stmt, params) {
   if (n_params == 0) {
     stop("The statement has no placeholders to bind values to.", call. = FALSE)
   }
+  # An atomic vector, such as c(1, "a"), holds one value per placeholder,
+  # as if it were a list of vectors of length one.
+  if (is.atomic(params) && !is.null(params)) {
+    params <- as.list(params)
+  }
   if (!is.list(params)) {
     stop("`params` must be a list.", call. = FALSE)
   }
