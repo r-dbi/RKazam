@@ -219,18 +219,9 @@ glue_bigint <- function(x, bigint) {
       }
       x
     },
-    integer = {
-      # Values outside the range of R's 32-bit integers become NA,
-      # which must not pass unnoticed.
-      out <- suppressWarnings(as.integer(x))
-      if (any(is.na(out) & !is.na(x))) {
-        warning(
-          "Values of 64-bit integers out of the range of integer become NA.",
-          call. = FALSE
-        )
-      }
-      out
-    },
+    # The DBI specification asks to "always return as integer, silently overflow":
+    # values out of the range of R's 32-bit integers become NA without a warning.
+    integer = suppressWarnings(as.integer(x)),
     integer64 = bit64::as.integer64(x),
     character = ifelse(
       is.na(x),
