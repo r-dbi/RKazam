@@ -55,6 +55,7 @@ Collate:
     'dbGetInfo_Connection.R'
     'dbGetInfo_Driver.R'
     'dbGetInfo_Result.R'
+    'dbGetInfo_ResultArrow.R'
     'dbGetRowCount_Result.R'
     'dbGetRowCount_ResultArrow.R'
     'dbGetRowsAffected_Result.R'
@@ -82,3 +83,4 @@ Collate:
     'show_Connection.R'
     'show_Driver.R'
     'show_Result.R'
+    'show_ResultArrow.R'

@@ -9,7 +9,7 @@
 %   R/dbDisconnect_Connection.R, R/dbExistsTable_Connection_character.R,
 %   R/dbFetchArrowChunk_ResultArrow.R, R/dbFetchArrow_ResultArrow.R,
 %   R/dbFetch_Result.R, R/dbGetInfo_Connection.R, R/dbGetInfo_Driver.R,
-%   R/dbGetInfo_Result.R, R/dbGetRowCount_Result.R,
+%   R/dbGetInfo_Result.R, R/dbGetInfo_ResultArrow.R, R/dbGetRowCount_Result.R,
 %   R/dbGetRowCount_ResultArrow.R, R/dbGetRowsAffected_Result.R,
 %   R/dbGetRowsAffected_ResultArrow.R, R/dbGetStatement_Result.R,
 %   R/dbGetStatement_ResultArrow.R, R/dbHasCompleted_Result.R,
@@ -22,7 +22,7 @@
 %   R/dbSendQueryArrow_Connection.R, R/dbSendQuery_Connection_character.R,
 %   R/dbSendStatement_Connection_character.R,
 %   R/dbWriteTable_Connection_character_data.frame.R, R/show_Connection.R,
-%   R/show_Driver.R, R/show_Result.R
+%   R/show_Driver.R, R/show_Result.R, R/show_ResultArrow.R
 \docType{class}
 \name{DBI}
 \alias{DBI}
@@ -72,6 +72,8 @@
 \alias{dbGetInfo,KazamDriver-method}
 \alias{dbGetInfo_KazamResult}
 \alias{dbGetInfo,KazamResult-method}
+\alias{dbGetInfo_KazamResultArrow}
+\alias{dbGetInfo,KazamResultArrow-method}
 \alias{dbGetRowCount_KazamResult}
 \alias{dbGetRowCount,KazamResult-method}
 \alias{dbGetRowCount_KazamResultArrow}
@@ -128,6 +130,8 @@
 \alias{show,KazamDriver-method}
 \alias{show_KazamResult}
 \alias{show,KazamResult-method}
+\alias{show_KazamResultArrow}
+\alias{show,KazamResultArrow-method}
 \title{DBI methods}
 \usage{
 \S4method{dbAppendTable}{KazamConnection}(conn, name, value, ..., row.names = NULL)
@@ -171,6 +175,8 @@
 \S4method{dbGetInfo}{KazamDriver}(dbObj, ...)
 
 \S4method{dbGetInfo}{KazamResult}(dbObj, ...)
+
+\S4method{dbGetInfo}{KazamResultArrow}(dbObj, ...)
 
 \S4method{dbGetRowCount}{KazamResult}(res, ...)
 
@@ -237,6 +243,8 @@
 \S4method{show}{KazamDriver}(object)
 
 \S4method{show}{KazamResult}(object)
+
+\S4method{show}{KazamResultArrow}(object)
 }
 \arguments{
 \item{conn}{A \link[DBI:DBIConnection-class]{DBI::DBIConnection} object, as returned by \code{\link[DBI:dbConnect]{dbConnect()}}.}
