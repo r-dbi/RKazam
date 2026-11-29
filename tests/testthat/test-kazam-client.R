@@ -66,3 +66,34 @@ test_that("the client asks the server for its version", {
   expect_identical(kazam_client_server_version(con), kazam_server_version)
   kazam_client_disconnect(con)
 })
+test_that("the client prepares, executes, and finalizes statements", {
+  con <- kazam_client_connect(":memory:")
+  stmt <- kazam_client_prepare(con, "SELECT 1 AS a, 'x' AS b")
+  expect_s3_class(stmt, "kazam_statement")
+  expect_identical(kazam_client_n_params(stmt), 0L)
+  expect_null(stmt$columns)
+
+  kazam_client_execute(stmt)
+  expect_identical(
+    stmt$columns,
+    list(names = c("a", "b"), types = c("INTEGER", "VARCHAR"))
+  )
+
+  kazam_client_finalize(stmt)
+  expect_null(stmt$id)
+  expect_silent(kazam_client_finalize(stmt))
+  kazam_client_disconnect(con)
+})
+
+test_that("the client reports SQL errors and closed connections", {
+  con <- kazam_client_connect(":memory:")
+  expect_error(kazam_client_prepare(con, "SELLECT"), "SELLECT")
+  stmt <- kazam_client_prepare(con, "SELECT ? AS a")
+  expect_identical(kazam_client_n_params(stmt), 1L)
+  expect_error(kazam_client_execute(stmt), "parameter")
+  kazam_client_disconnect(con)
+
+  expect_error(kazam_client_prepare(con, "SELECT 1"), "closed")
+  # Finalizing after disconnecting is allowed.
+  expect_silent(kazam_client_finalize(stmt))
+})

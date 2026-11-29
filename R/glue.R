@@ -76,6 +76,13 @@ glue_connection_is_valid <- function(conn) {
 glue_disconnect <- function(conn) {
   client <- conn@state$client
   if (!is.null(client)) {
+    # DBI asks for a warning if a result is still open, as a hint to clear it.
+    if (glue_close_result_of(conn)) {
+      warning(
+        "There is an open result set, which is now closed.",
+        call. = FALSE
+      )
+    }
     kazam_client_disconnect(client)
     conn@state$client <- NULL
   }
@@ -88,10 +95,7 @@ glue_disconnect <- function(conn) {
 # so the components that do not apply are NA, as the DBI specification asks.
 # A password is never part of the result.
 glue_connection_info <- function(conn) {
-  client <- conn@state$client
-  if (is.null(client)) {
-    stop("The connection is closed.", call. = FALSE)
-  }
+  client <- glue_client(conn)
   list(
     db.version = kazam_client_server_version(client),
     dbname = client$dbname,
@@ -99,6 +103,63 @@ glue_connection_info <- function(conn) {
     host = NA_character_,
     port = NA_character_
   )
+}
+
+# The client handle of an open connection, or an error.
+glue_client <- function(conn) {
+  client <- conn@state$client
+  if (is.null(client)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  client
+}
+
+# Results ---------------------------------------------------------------------
+
+# Sends a query and returns the state environment for the KazamResult object,
+# which holds the client's statement handle.
+# The statement is prepared, then executed right away,
+# unless it has placeholders: then it waits for values from dbBind().
+# A statement that fails to execute is finalized, so that the server forgets it.
+glue_send_query <- function(conn, statement) {
+  client <- glue_client(conn)
+  stmt <- kazam_client_prepare(client, statement)
+  if (kazam_client_n_params(stmt) == 0) {
+    tryCatch(
+      kazam_client_execute(stmt),
+      error = function(e) {
+        kazam_client_finalize(stmt)
+        stop(e)
+      }
+    )
+  }
+
+  # DBI allows only one open result per connection:
+  # the previous one is closed, with a warning.
+  if (glue_close_result_of(conn)) {
+    warning(
+      "Closing the previous result set, only one can be open at a time.",
+      call. = FALSE
+    )
+  }
+
+  state <- glue_new_state()
+  state$statement <- stmt
+  conn@state$result <- state
+  state
+}
+
+# Closes the open result of a connection, if any.
+# Returns whether there was one, so that the caller can warn.
+glue_close_result_of <- function(conn) {
+  result <- conn@state$result
+  conn@state$result <- NULL
+  if (is.null(result) || is.null(result$statement)) {
+    return(FALSE)
+  }
+  kazam_client_finalize(result$statement)
+  result$statement <- NULL
+  TRUE
 }
 
 # Data types ------------------------------------------------------------------
