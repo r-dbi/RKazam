@@ -12,7 +12,8 @@ knitr::opts_chunk$set(eval = FALSE)
 ```
 
 RKazam is boilerplate for a DBI back end:
-every DBI method starts as a stub that calls `testthat::skip()`.
+most DBI methods start as stubs that call `testthat::skip()`,
+and only a few, such as `dbConnect()`, the quoting methods, and `show()`, do real work from the start.
 This article describes how the stubs turn into a working back end that passes [DBItest](https://dbitest.r-dbi.org),
 one method per pull request,
 so that the history of the package doubles as a worked example.
@@ -169,7 +170,8 @@ Fix the first failure in a run before looking at the others.
 1. [#139](https://github.com/r-dbi/RKazam/pull/139):
    add stubs for the methods that DBItest calls but the template lacked,
    mostly for Arrow results, `dbListObjects()`, and quoting of `SQL` objects,
-   and let `dbSendQueryArrow()` return an Arrow result.
+   and let `dbSendQueryArrow()` create an Arrow result once implemented
+   (for now, its stub skips before that).
    The suite runs with only skips and passes.
 2. [#140](https://github.com/r-dbi/RKazam/pull/140):
    implement `dbIsValid()` for the driver through `glue_driver_is_valid()` in the new glue layer `R/glue.R`,
