@@ -869,7 +869,7 @@ kazam_sql_numeric_types <- c("INTEGER", "BIGINT", "DOUBLE")
 
 # The type that two values are converted to before they are compared or combined,
 # for example in `=`, in the branches of CASE, or in the columns of a UNION.
-# A comparison reads text as the other type, also as a number,
+# A comparison reads text compared with a number as a DOUBLE,
 # so that '10' > 9 compares numbers.
 kazam_sql_common_type <- function(a, b, comparison = FALSE) {
   if (a == b || b == "NULL") {
@@ -883,10 +883,12 @@ kazam_sql_common_type <- function(a, b, comparison = FALSE) {
     # The wider of the two, in the order of kazam_sql_numeric_types.
     return(numeric[max(match(c(a, b), numeric))])
   }
-  # Otherwise, numbers combined with text become text,
-  # as in a UNION of 1 and 'a'.
-  if (!comparison && all(c(a, b) %in% c(numeric, "VARCHAR"))) {
-    return("VARCHAR")
+  if (all(c(a, b) %in% c(numeric, "VARCHAR"))) {
+    # A comparison reads the text as a DOUBLE, whatever the type of the number,
+    # so that '1.4' = 1 is false and '3000000000' > 5 is true.
+    # Otherwise, numbers combined with text become text,
+    # as in a UNION of 1 and 'a'.
+    return(if (comparison) "DOUBLE" else "VARCHAR")
   }
   # Other types read text as their own,
   # so that '2020-01-01' compares to a DATE.
@@ -967,9 +969,12 @@ kazam_sql_convert_number <- function(x, to) {
 # while R's round() rounds halves to even.
 # Adding 0.5 before rounding down would be off for the largest double below 0.5,
 # so the fraction is compared instead.
+# Infinite values stay as they are, so that casting them to INTEGER
+# reports them as out of range.
 kazam_sql_round <- function(x) {
   r <- trunc(x)
-  r + sign(x) * (abs(x - r) >= 0.5)
+  d <- abs(x - r)
+  r + sign(x) * (!is.na(d) & d >= 0.5)
 }
 
 # Reads text as a value of another type.

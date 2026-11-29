@@ -514,6 +514,7 @@ test_that("times are validated, and dates are written with four-digit years", {
   ))
   expect_identical(rel$columns, list("0099-01-02", "0099-01-02 01:02:03"))
 })
+
 test_that("comparisons read text as a number, but UNION and CASE give text", {
   rel <- kazam_test_query("SELECT '10' > 9 AS a, '1.0' = 1 AS b, 2 < '10' AS c")
   expect_identical(rel$columns, list(TRUE, TRUE, TRUE))
@@ -536,6 +537,42 @@ test_that("24 is a valid hour only for the end of the day", {
   )
   expect_match(
     kazam_test_query_error("SELECT CAST('24:01' AS TIME)"),
+    "Cannot convert"
+  )
+})
+test_that("comparisons of text with numbers compare doubles", {
+  rel <- kazam_test_query(
+    "SELECT '1.4' = 1 AS a, '1.5' > 1 AS b, '3000000000' > 5 AS c"
+  )
+  expect_identical(rel$columns, list(FALSE, TRUE, TRUE))
+  expect_identical(
+    kazam_test_query_error("SELECT 'abc' > 9"),
+    "Cannot convert 'abc' to DOUBLE"
+  )
+})
+
+test_that("comparisons with NULL are NULL", {
+  rel <- kazam_test_query(
+    "SELECT NULL = 1 AS a, 1 < NULL AS b, NULL = 'x' AS c, NULL <> NULL AS d"
+  )
+  expect_identical(rel$columns, list(NA, NA, NA, NA))
+})
+
+test_that("infinite values are out of range for whole numbers", {
+  expect_identical(kazam_sql_round(c(Inf, -Inf, NA, 2.5)), c(Inf, -Inf, NA, 3))
+  expect_match(
+    kazam_test_query_error("SELECT CAST(1e400 AS INTEGER)"),
+    "Out of range"
+  )
+})
+
+test_that("24:00 is the end of the day, but nothing after it", {
+  expect_identical(
+    kazam_test_query("SELECT CAST('24:00' AS TIME)")$columns[[1]],
+    as.difftime(86400, units = "secs")
+  )
+  expect_match(
+    kazam_test_query_error("SELECT CAST('24:00:00.5' AS TIME)"),
     "Cannot convert"
   )
 })
