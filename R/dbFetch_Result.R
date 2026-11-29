@@ -13,8 +13,9 @@ dbFetch_KazamResult <- function(res, n = -1, ...) {
   #
   inner <- kazam_inner(res)
 
-  # `NA` means an arbitrary number of rows, we return all remaining rows
-  if (length(n) == 1L && is.na(n)) {
+  # A missing number means an arbitrary number of rows, we return all remaining rows.
+  # Only logical and numeric `NA` qualify, not `NA_character_`.
+  if ((is.numeric(n) || is.logical(n)) && length(n) == 1L && is.na(n)) {
     n <- -1
   }
   if (!is.numeric(n) || length(n) != 1L || is.na(n) || n < -1 || (is.finite(n) && n != trunc(n))) {
