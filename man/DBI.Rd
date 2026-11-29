@@ -89,6 +89,7 @@
 \alias{dbRollback,KazamConnection-method}
 \alias{dbSendQueryArrow_KazamConnection}
 \alias{dbSendQueryArrow,KazamConnection,ANY-method}
+\alias{dbSendQueryArrow,KazamConnection-method}
 \alias{dbSendQuery_KazamConnection_character}
 \alias{dbSendQuery,KazamConnection,character-method}
 \alias{dbSendStatement_KazamConnection_character}

@@ -14,6 +14,7 @@ URL: https://rkazam.r-dbi.org, https://github.com/r-dbi/RKazam
 Depends: 
     R (>= 3.0.0)
 Imports: 
+    bit64,
     DBI (>= 1.2.0),
     duckdb,
     methods,

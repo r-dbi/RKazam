@@ -53,7 +53,7 @@ kazam_convert_bigint <- function(df, bigint) {
     numeric = as.numeric,
     character = as.character
   )
-  is_bigint <- vapply(df, inherits, logical(1), "integer64")
+  is_bigint <- vapply(df, bit64::is.integer64, logical(1))
   df[is_bigint] <- lapply(df[is_bigint], convert)
   df
 }

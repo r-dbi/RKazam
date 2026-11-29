@@ -14,5 +14,8 @@ dbSendQueryArrow_KazamConnection <- function(conn, statement, ..., params = NULL
   KazamResult(connection = conn, statement = statement)
 }
 #' @rdname DBI
+# The generic has one argument in DBI 1.3.0 and two in later versions,
+# this alias satisfies R CMD check for both
+#' @aliases dbSendQueryArrow,KazamConnection-method
 #' @export
 setMethod("dbSendQueryArrow", "KazamConnection", dbSendQueryArrow_KazamConnection)

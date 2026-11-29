@@ -23,7 +23,7 @@ kazam_store_open <- function(dbname) {
     drv <- entry$drv
   }
 
-  # 64-bit integers are always fetched as `integer64`,
+  # 64-bit integers are always fetched as `integer64`, which needs bit64,
   # the connection converts them as requested by its `bigint` argument.
   DBI::dbConnect(drv, bigint = "integer64")
 }
