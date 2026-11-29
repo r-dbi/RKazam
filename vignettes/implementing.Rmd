@@ -243,3 +243,7 @@ Fix the first failure in a run before looking at the others.
 15. [#154](https://github.com/r-dbi/RKazam/pull/154):
    implement `dbGetStatement()` for results through `glue_get_statement()`, which fails once the result is cleared and otherwise asks the new client verb `kazam_client_sql()`.
    Like `sqlite3_sql()`, the statement handle remembers its SQL, so the server is unchanged; no skip args change.
+16. [#155](https://github.com/r-dbi/RKazam/pull/155):
+   implement `dbColumnInfo()` for results through `glue_column_info()`, which fails once the result is cleared
+   and otherwise turns the names and SQL types from the new client verb `kazam_client_columns()` into the R classes that `dbFetch()` returns.
+   The client remembers the column description that executing received, so the server is unchanged; no skip args change.
