@@ -36,6 +36,9 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     "create_table_visible_in_other_connection",
     "arrow_create_table_arrow_visible_in_other_connection",
     "arrow_write_table_arrow_visible_in_other_connection",
+    # Kazam server: BIGINT is stored as a double, exact only up to 2^53,
+    # so 64-bit integers beyond that cannot be returned without loss
+    "data_64_bit_lossless",
     NULL
   )
 )

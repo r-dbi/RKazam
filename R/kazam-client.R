@@ -158,6 +158,30 @@ kazam_client_execute <- function(stmt) {
   invisible(stmt)
 }
 
+# Like PQgetvalue() over the rows of a cursor in libpq, or sqlite3_step()
+# in a loop in SQLite, fetching asks the server for the next `n` rows
+# of an executed statement; a negative `n` asks for all remaining rows.
+# The reply is a chunk of rows, column by column, as the server stores them:
+# a list of R vectors, together with the names and types
+# that executing reported.
+# The handle remembers whether the server has sent the last row.
+kazam_client_fetch <- function(stmt, n) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  reply <- kazam_client_request(
+    stmt$connection$session,
+    list(op = "fetch", statement = stmt$id, n = n)
+  )
+  stmt$completed <- reply$completed
+  list(
+    names = stmt$columns$names,
+    types = stmt$columns$types,
+    columns = reply$columns,
+    nrow = reply$nrow
+  )
+}
+
 # Like PQclear() in libpq or sqlite3_finalize() in SQLite,
 # finalizing tells the server to forget the statement and its result.
 # The handle can no longer be used afterwards, and finalizing it again,

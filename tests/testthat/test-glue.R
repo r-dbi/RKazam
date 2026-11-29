@@ -126,3 +126,66 @@ test_that("only one result can be open per connection", {
   expect_s3_class(res2@state$statement, "kazam_statement")
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
+
+test_that("dbFetch() returns data frames of the types DBI asks for", {
+  con <- DBI::dbConnect(Kazam())
+  res <- DBI::dbSendQuery(
+    con,
+    paste(
+      "SELECT 1 AS a, 1.5 AS b, 'x' AS c, TRUE AS d,",
+      "CAST('2020-01-01' AS DATE) AS e, CAST('12:34:56' AS TIME) AS f,",
+      "CAST('2020-01-01 12:00:00' AS TIMESTAMP) AS g,",
+      "CAST(X'0102' AS BLOB) AS h,",
+      "10000000000 AS i"
+    )
+  )
+  df <- DBI::dbFetch(res, 0)
+  expect_identical(nrow(df), 0L)
+  expect_identical(names(df), letters[1:9])
+  df <- DBI::dbFetch(res)
+  expect_identical(df$a, 1L)
+  expect_identical(df$b, 1.5)
+  expect_identical(df$c, "x")
+  expect_identical(df$d, TRUE)
+  expect_identical(df$e, as.Date("2020-01-01"))
+  expect_s3_class(df$f, "hms")
+  expect_equal(as.numeric(df$f), 12 * 3600 + 34 * 60 + 56)
+  expect_identical(df$g, as.POSIXct("2020-01-01 12:00:00", tz = "UTC"))
+  expect_identical(df$h, list(as.raw(1:2)))
+  expect_identical(df$i, 1e10)
+  # Fetching after the end gives zero rows.
+  expect_identical(nrow(DBI::dbFetch(res)), 0L)
+  expect_warning(DBI::dbDisconnect(con), "open result")
+})
+
+test_that("dbFetch() fetches partially and checks `n`", {
+  con <- DBI::dbConnect(Kazam())
+  res <- DBI::dbSendQuery(
+    con,
+    "SELECT 1 AS a UNION ALL SELECT 2 UNION ALL SELECT 3"
+  )
+  expect_identical(DBI::dbFetch(res, 2)$a, 1:2)
+  expect_identical(DBI::dbFetch(res, Inf)$a, 3L)
+  expect_error(DBI::dbFetch(res, -2), "whole number")
+  expect_error(DBI::dbFetch(res, 1.5), "whole number")
+  expect_error(DBI::dbFetch(res, 1:3), "whole number")
+  expect_warning(DBI::dbDisconnect(con), "open result")
+})
+
+test_that("the `bigint` argument decides how 64-bit integers are returned", {
+  fetch_bigint <- function(bigint, sql = "SELECT 10000000000 AS a") {
+    con <- DBI::dbConnect(Kazam(), bigint = bigint)
+    res <- DBI::dbSendQuery(con, sql)
+    on.exit(suppressWarnings(DBI::dbDisconnect(con)))
+    DBI::dbFetch(res)$a
+  }
+  expect_identical(fetch_bigint("numeric"), 1e10)
+  expect_identical(fetch_bigint("character"), "10000000000")
+  expect_type(fetch_bigint("integer"), "integer")
+  expect_s3_class(fetch_bigint("integer64"), "integer64")
+  expect_warning(
+    fetch_bigint("numeric", "SELECT 1234567890123456789 AS a"),
+    "2\\^53"
+  )
+  expect_error(DBI::dbConnect(Kazam(), bigint = "nope"))
+})

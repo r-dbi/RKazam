@@ -1573,6 +1573,39 @@ kazam_server_execute <- function(session, statement) {
   )
 }
 
+# Sends the next `n` rows of an executed statement and advances its cursor,
+# like the DataRow messages after an Execute with a row limit in Postgres.
+# A negative `n` asks for all remaining rows.
+# Once all rows have been sent, further requests get zero rows, not an error.
+# The reply carries the columns as R vectors in the storage of
+# kazam_server_types, and whether the cursor has reached the end.
+kazam_server_fetch <- function(session, statement, n) {
+  session <- kazam_server_session(session)
+  statement <- kazam_server_statement(session, statement)
+  result <- statement$result
+  if (is.null(result)) {
+    kazam_server_error("The statement has not been executed.")
+  }
+  if (!is.numeric(n) || length(n) != 1 || is.na(n)) {
+    kazam_server_error("The number of rows must be a single number.")
+  }
+
+  remaining <- result$nrow - statement$position
+  if (n < 0 || n > remaining) {
+    n <- remaining
+  }
+  rows <- statement$position + seq_len(n)
+  statement$position <- statement$position + as.integer(n)
+
+  chunk <- kazam_sql_slice(result, rows)
+  list(
+    ok = TRUE,
+    columns = chunk$columns,
+    nrow = chunk$nrow,
+    completed = statement$position >= result$nrow
+  )
+}
+
 # Forgets a statement and its result.
 # Like closing a session, finalizing twice is not an error.
 kazam_server_finalize <- function(session, statement) {
@@ -1611,6 +1644,7 @@ kazam_server_request <- function(session, request) {
       close_session = kazam_server_close_session(session),
       prepare = kazam_server_prepare(session, request$sql),
       execute = kazam_server_execute(session, request$statement),
+      fetch = kazam_server_fetch(session, request$statement, request$n),
       finalize = kazam_server_finalize(session, request$statement),
       list(ok = FALSE, message = paste0("Unknown request: ", request$op))
     ),

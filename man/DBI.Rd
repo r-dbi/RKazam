@@ -152,7 +152,12 @@
 
 \S4method{dbCommit}{KazamConnection}(conn, ...)
 
-\S4method{dbConnect}{KazamDriver}(drv, dbname = ":memory:", ...)
+\S4method{dbConnect}{KazamDriver}(
+  drv,
+  dbname = ":memory:",
+  ...,
+  bigint = c("numeric", "integer", "integer64", "character")
+)
 
 \S4method{dbDataType}{KazamConnection,ANY}(dbObj, obj, ...)
 
@@ -279,6 +284,10 @@ or an existing \link[DBI:DBIConnection-class]{DBI::DBIConnection} object (in ord
 \item{dbname}{The name of the database.
 Connections to the same name share the same database.
 The default, \code{":memory:"}, gives each connection a private database of its own.}
+
+\item{bigint}{How to return 64-bit integers:
+\code{"numeric"} (the default), \code{"integer"},
+\code{"integer64"} (needs the bit64 package), or \code{"character"}.}
 
 \item{dbObj}{A object inheriting from \link[DBI:DBIDriver-class]{DBI::DBIDriver}
 or \link[DBI:DBIConnection-class]{DBI::DBIConnection}}
