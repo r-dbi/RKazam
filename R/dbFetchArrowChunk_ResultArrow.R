@@ -1,8 +1,8 @@
 #' @rdname DBI
-#' @inheritParams DBI::dbFetch
+#' @inheritParams DBI::dbFetchArrowChunk
 #' @usage NULL
 dbFetchArrowChunk_KazamResultArrow <- function(res, ...) {
-  # TODO: Implement as needed, or remove (default DBI implementation exists)
+  # TODO: Implement, remove skip() call
   testthat::skip("Not yet implemented: dbFetchArrowChunk(ResultArrow)")
 }
 #' @rdname DBI
