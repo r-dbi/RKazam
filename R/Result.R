@@ -60,7 +60,15 @@ kazam_send <- function(conn, statement, params, is_statement, arrow = FALSE) {
   conn@state$result <- res
 
   if (!is.null(params)) {
-    dbBind(res, params)
+    # A result that can't be bound is of no use to the caller:
+    # clear it, so that the next query doesn't warn about an open result set
+    tryCatch(
+      dbBind(res, params),
+      error = function(e) {
+        dbClearResult(res)
+        stop(e)
+      }
+    )
   }
   res
 }
