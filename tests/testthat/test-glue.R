@@ -266,3 +266,19 @@ test_that("dbHasCompleted() follows fetching and fails once cleared", {
   DBI::dbClearResult(res)
   expect_error(DBI::dbHasCompleted(res), "cleared")
 })
+
+test_that("dbIsValid() is TRUE for an open result, FALSE once cleared or closed", {
+  con <- DBI::dbConnect(Kazam())
+  res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
+  expect_true(DBI::dbIsValid(res))
+  DBI::dbClearResult(res)
+  expect_false(DBI::dbIsValid(res))
+
+  res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
+  expect_warning(res2 <- DBI::dbSendQuery(con, "SELECT 2 AS a"), "previous")
+  expect_false(DBI::dbIsValid(res))
+  expect_true(DBI::dbIsValid(res2))
+
+  expect_warning(DBI::dbDisconnect(con), "open result")
+  expect_false(DBI::dbIsValid(res2))
+})

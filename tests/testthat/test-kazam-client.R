@@ -130,3 +130,15 @@ test_that("a statement has completed once a fetch reaches the end", {
   expect_error(kazam_client_has_completed(stmt), "finalized")
   kazam_client_disconnect(con)
 })
+
+test_that("a statement is open until finalized or disconnected", {
+  con <- kazam_client_connect(":memory:")
+  stmt <- kazam_client_prepare(con, "SELECT 1 AS a")
+  expect_true(kazam_client_statement_is_open(stmt))
+  kazam_client_finalize(stmt)
+  expect_false(kazam_client_statement_is_open(stmt))
+
+  stmt <- kazam_client_prepare(con, "SELECT 1 AS a")
+  kazam_client_disconnect(con)
+  expect_false(kazam_client_statement_is_open(stmt))
+})
