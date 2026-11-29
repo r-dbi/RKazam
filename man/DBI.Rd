@@ -172,9 +172,9 @@
 
 \S4method{dbSendQueryArrow}{KazamConnection,ANY}(conn, statement, ..., params = NULL)
 
-\S4method{dbSendQuery}{KazamConnection,character}(conn, statement, ..., params = NULL)
+\S4method{dbSendQuery}{KazamConnection,character}(conn, statement, ..., params = NULL, immediate = NULL)
 
-\S4method{dbSendStatement}{KazamConnection,character}(conn, statement, ..., params = NULL)
+\S4method{dbSendStatement}{KazamConnection,character}(conn, statement, ..., params = NULL, immediate = NULL)
 
 \S4method{dbWriteTable}{KazamConnection,character,data.frame}(
   conn,
@@ -250,6 +250,9 @@ temporary. Its default is \code{FALSE}.}
 table doesn't exist.}
 
 \item{statement}{a character string containing SQL.}
+
+\item{immediate}{Ignored, SQLite does not distinguish between
+direct and prepared execution.}
 
 \item{overwrite}{Allow overwriting the destination table. Cannot be
 \code{TRUE} if \code{append} is also \code{TRUE}.}

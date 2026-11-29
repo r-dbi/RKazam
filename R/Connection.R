@@ -8,6 +8,9 @@ KazamConnection <- function(dbname, store, bigint) {
   state <- new.env(parent = emptyenv())
   # The DuckDB connection that executes the SQL, `NULL` after disconnecting
   state$store <- store
+  # The result set that is currently open, if any:
+  # this back end supports only one open result set per connection
+  state$result <- NULL
 
   new("KazamConnection", dbname = dbname, bigint = bigint, state = state)
 }

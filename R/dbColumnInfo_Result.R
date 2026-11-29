@@ -2,7 +2,8 @@
 #' @inheritParams DBI::dbColumnInfo
 #' @usage NULL
 dbColumnInfo_KazamResult <- function(res, ...) {
-  testthat::skip("Not yet implemented: dbColumnInfo(Result)")
+  # Names and R types of the columns, as reported by the store
+  DBI::dbColumnInfo(kazam_inner(res))
 }
 #' @rdname DBI
 #' @export
