@@ -185,6 +185,7 @@ test_that("the `bigint` argument decides how 64-bit integers are returned", {
     fetch_bigint("integer", "SELECT CAST(3 AS BIGINT) AS a"),
     3L
   )
+  # Overflow gives NA silently, as the DBI specification asks.
   expect_silent(
     out <- fetch_bigint("integer", "SELECT CAST(3000000000 AS BIGINT) AS a")
   )
