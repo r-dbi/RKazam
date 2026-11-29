@@ -30,7 +30,7 @@ setClass(
 )
 
 # Shared by dbSendQuery() and dbSendStatement()
-kazam_send <- function(conn, statement, params, is_statement) {
+kazam_send <- function(conn, statement, params, is_statement, arrow = FALSE) {
   if (!is.character(statement) || length(statement) != 1L || is.na(statement)) {
     stop("`statement` must be a single string.", call. = FALSE)
   }
@@ -40,18 +40,23 @@ kazam_send <- function(conn, statement, params, is_statement) {
   # an open one is cleared, with a warning.
   kazam_clear_open_result(conn, "Closing open result set, pending rows.")
 
-  if (is_statement) {
-    inner <- DBI::dbSendStatement(store, statement)
+  if (arrow) {
+    # The store returns Arrow data natively
+    inner <- DBI::dbSendQueryArrow(store, statement)
+    res <- KazamResultArrow(connection = conn, statement = statement, inner = inner)
   } else {
-    inner <- DBI::dbSendQuery(store, statement)
+    if (is_statement) {
+      inner <- DBI::dbSendStatement(store, statement)
+    } else {
+      inner <- DBI::dbSendQuery(store, statement)
+    }
+    res <- KazamResult(
+      connection = conn,
+      statement = statement,
+      inner = inner,
+      is_statement = is_statement
+    )
   }
-
-  res <- KazamResult(
-    connection = conn,
-    statement = statement,
-    inner = inner,
-    is_statement = is_statement
-  )
   conn@state$result <- res
 
   if (!is.null(params)) {
@@ -70,7 +75,24 @@ kazam_clear_open_result <- function(conn, message) {
   conn@state$result <- NULL
 }
 
-# Returns the inner result set of a valid result, fails for an invalid one
+# Clears a result set, shared by the methods for KazamResult and KazamResultArrow
+kazam_clear <- function(res) {
+  if (!dbIsValid(res)) {
+    warning("Result already cleared.", call. = FALSE)
+    return(invisible(TRUE))
+  }
+
+  DBI::dbClearResult(res@state$inner)
+  res@state$inner <- NULL
+  conn_state <- res@connection@state
+  if (identical(conn_state$result, res)) {
+    conn_state$result <- NULL
+  }
+  invisible(TRUE)
+}
+
+# Returns the inner result set of a valid result, fails for an invalid one.
+# Works for KazamResult and KazamResultArrow.
 kazam_inner <- function(res) {
   if (!dbIsValid(res)) {
     stop("Invalid result set.", call. = FALSE)

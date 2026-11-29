@@ -17,6 +17,16 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
   )),
   name = "RKazam",
   default_skip = c(
+    # Time differences are stored as INTERVAL, the type the store binds them as.
+    # nanoarrow can't convert Arrow intervals to R,
+    # so the Arrow round trip fails (also skipped by the duckdb package).
+    "arrow_write_table_arrow_roundtrip_time",
+    "arrow_append_table_arrow_roundtrip_time",
+    # Arrow carries timestamps as 64-bit integers,
+    # converting timestamps far from 1970 back to R doubles warns about precision
+    # (also skipped by the duckdb package).
+    "arrow_write_table_arrow_roundtrip_timestamp_extended",
+    "arrow_append_table_arrow_roundtrip_timestamp_extended",
     # TODO: Understand why test fails in R < 3.6
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
