@@ -130,7 +130,21 @@ When DBItest is updated, rerun the tests, adjust the implementation or the tweak
 
 Each step lists the test counts after the commit, as reported by `devtools::test()`.
 Skips are counted per expectation, so a single test that skips early can account for many of them.
-Before the first step, the stubs gave `[ FAIL 0 | WARN 0 | SKIP 862 | PASS 378 ]`.
+Before the first step, the stubs of the template gave `[ FAIL 0 | WARN 0 | SKIP 862 | PASS 378 ]`.
+
+
+### Add a stub for every method
+
+Pull request: [#137](https://github.com/r-dbi/RKazam/pull/137),
+tests: `[ FAIL 0 | WARN 0 | SKIP 862 | PASS 414 ]`.
+
+- Every class, slot, and method of the finished back end is added first, as a stub that calls `testthat::skip()`.
+- DBItest then runs from the start, with nothing but skips and passes,
+  and each skip reason names the method that is still missing.
+- The following steps fill in the stubs, one method family at a time.
+- The stubs were added after the implementation, as a separate pull request that this one is stacked on.
+  The commits of the steps below were written against the original template and merged with the stubs later,
+  so their diffs against the stubs read as "replace the stub with the implementation".
 
 
 ### Driver
