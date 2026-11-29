@@ -27,8 +27,6 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # (also skipped by the duckdb package).
     "arrow_write_table_arrow_roundtrip_timestamp_extended",
     "arrow_append_table_arrow_roundtrip_timestamp_extended",
-    # TODO: Understand why test fails in R < 3.6
-    if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
     NULL
