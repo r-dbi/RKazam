@@ -266,3 +266,7 @@ Fix the first failure in a run before looking at the others.
    and through the new client verb `kazam_client_bind()`, which sends them with a `bind` request.
    Like `executemany()`, the server keeps the values as a batch and executes the statement once per row, stacking the rows of queries and adding up the rows affected by statements;
    `dbSendQuery()` and `dbSendStatement()` bind `params =` right away, and DBI's default `dbAppendTable()` now inserts with placeholders, so the template's version with literal SQL is gone.
+21. [#160](https://github.com/r-dbi/RKazam/pull/160):
+   implement `dbListTables()` through `glue_list_tables()` and the new client verb `kazam_client_tables()`, which sends a `tables` request.
+   Like a catalog query, the server answers from its catalog with the session's temporary tables and the tables of the shared database, names as stored;
+   four tests that the stub skipped now reach the template's `dbExistsTable()` and join its skip group until the next step.
