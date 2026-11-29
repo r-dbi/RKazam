@@ -887,3 +887,31 @@ test_that("column names must differ in more than case, table names must not be e
     "A table name must not be empty"
   )
 })
+
+test_that("a temporary table shadows a shared one whose name differs only in case", {
+  a <- kazam_test_session("kazam-test-shadow")
+  on.exit({
+    kazam_test_run(a, "DROP TABLE IF EXISTS foo")
+    kazam_server_request(a, list(op = "close_session"))
+  })
+  kazam_test_run(a, "CREATE TABLE foo (a VARCHAR)")
+  kazam_test_run(a, "INSERT INTO foo VALUES ('shared')")
+  kazam_test_run(a, "CREATE TEMPORARY TABLE \"Foo\" (a VARCHAR)")
+  kazam_test_run(a, "INSERT INTO \"Foo\" VALUES ('temp')")
+
+  # Names are case-insensitive, and temporary tables are searched first,
+  # so even the exact name of the shared table finds the temporary one.
+  expect_identical(
+    kazam_test_run(a, "SELECT a FROM \"foo\"")$columns,
+    list(a = "temp")
+  )
+  expect_identical(
+    kazam_test_run(a, "SELECT a FROM FOO")$columns,
+    list(a = "temp")
+  )
+  kazam_test_run(a, "DROP TABLE foo")
+  expect_identical(
+    kazam_test_run(a, "SELECT a FROM foo")$columns,
+    list(a = "shared")
+  )
+})
