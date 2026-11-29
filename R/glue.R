@@ -70,6 +70,18 @@ glue_connection_is_valid <- function(conn) {
   !is.null(client) && kazam_client_is_open(client)
 }
 
+# Closes the client connection and forgets the handle,
+# so that the connection object is no longer valid
+# and holds no reference to resources that are gone.
+glue_disconnect <- function(conn) {
+  client <- conn@state$client
+  if (!is.null(client)) {
+    kazam_client_disconnect(client)
+    conn@state$client <- NULL
+  }
+  invisible(conn)
+}
+
 # Data types ------------------------------------------------------------------
 
 # Maps an R object to the name of a Kazam SQL type.

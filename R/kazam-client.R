@@ -68,18 +68,43 @@ kazam_client_connect <- function(dbname) {
   con
 }
 
+# Whether this handle is the one the client opened and still holds a socket for.
+# The id is checked first: looking up an empty name is an error in R,
+# and asking about a handle must never fail.
+kazam_client_owns <- function(con) {
+  session <- con$session
+  if (
+    !is.character(session) ||
+      length(session) != 1 ||
+      is.na(session) ||
+      !nzchar(session)
+  ) {
+    return(FALSE)
+  }
+  registered <- get0(session, envir = kazam_client_sockets, inherits = FALSE)
+  identical(registered, con)
+}
+
 # Like PQstatus() in libpq, tells whether a connection handle can be used.
 # The client first checks locally that the handle is the one it opened,
 # then asks the server whether the session is still alive,
 # because the server may have ended it.
 kazam_client_is_open <- function(con) {
-  session <- con$session
-  if (!is.character(session) || length(session) != 1) {
+  if (!kazam_client_owns(con)) {
     return(FALSE)
   }
-  registered <- get0(session, envir = kazam_client_sockets, inherits = FALSE)
-  if (!identical(registered, con)) {
-    return(FALSE)
+  kazam_client_request(con$session, list(op = "session_status"))$open
+}
+
+# Like PQfinish() in libpq or sqlite3_close() in SQLite,
+# disconnecting ends the server session and releases the socket.
+# Only the handle that the client opened owns the socket:
+# for a copy, such as a handle restored from a file, there is nothing to close.
+kazam_client_disconnect <- function(con) {
+  if (!kazam_client_owns(con)) {
+    return(invisible(con))
   }
-  kazam_client_request(session, list(op = "session_status"))$open
+  rm(list = con$session, envir = kazam_client_sockets)
+  kazam_client_request(con$session, list(op = "close_session"))
+  invisible(con)
 }

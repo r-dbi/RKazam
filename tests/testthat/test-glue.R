@@ -64,3 +64,14 @@ test_that("a connection is valid while its client handle is open", {
   expect_false(DBI::dbIsValid(new("KazamConnection")))
   expect_false(DBI::dbIsValid(unserialize(serialize(con, NULL))))
 })
+
+test_that("disconnecting closes the client handle and forgets it", {
+  con <- DBI::dbConnect(Kazam())
+  client <- con@state$client
+  glue_disconnect(con)
+  expect_null(con@state$client)
+  expect_false(kazam_client_is_open(client))
+  expect_false(DBI::dbIsValid(con))
+  # A connection without a client handle has nothing to close.
+  expect_silent(glue_disconnect(con))
+})
