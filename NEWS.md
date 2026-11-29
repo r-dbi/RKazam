@@ -1,4 +1,38 @@
-<!-- NEWS.md is maintained by https://fledge.cynkra.com, contributors should not edit this file -->
+# RKazam 0.0.0.9063 (2026-11-28)
+
+## Chore
+
+- Tidy DESCRIPTION with usethis::use_tidy_description() (#128).
+
+## Continuous integration
+
+- Sync the workflows with cynkra/cynkratemplate (#127).
+
+
+# RKazam 0.0.0.9062 (2026-11-27)
+
+## Continuous integration
+
+- Sync the workflows with cynkra/cynkratemplate (#125).
+
+
+# RKazam 0.0.0.9061 (2026-10-11)
+
+## Chore
+
+- Auto-update from GitHub Actions (#123).
+
+
+# RKazam 0.0.0.9060 (2026-09-27)
+
+## Chore
+
+- Auto-update from GitHub Actions (#118).
+
+## Continuous integration
+
+- Run coverage checks after pkgdown push.
+
 
 # RKazam 0.0.0.9059 (2026-09-26)
 
