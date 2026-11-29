@@ -472,3 +472,85 @@ test_that("fetching sends rows in chunks and advances the cursor", {
   expect_false(reply$ok)
   kazam_server_request(id, list(op = "close_session"))
 })
+
+test_that("ORDER BY sorts text by bytes, whatever the locale", {
+  old <- Sys.getlocale("LC_COLLATE")
+  on.exit(Sys.setlocale("LC_COLLATE", old))
+  suppressWarnings(Sys.setlocale("LC_COLLATE", "en_US.UTF-8"))
+  rel <- kazam_test_query(
+    "SELECT 'b' AS x UNION SELECT 'B' UNION SELECT 'a' ORDER BY x"
+  )
+  expect_identical(rel$columns[[1]], c("B", "a", "b"))
+})
+
+test_that("the tokenizer skips comments", {
+  expect_identical(kazam_test_query("SELECT 1--1")$columns, list(1L))
+  expect_identical(kazam_test_query("SELECT 1 -- c")$columns, list(1L))
+  expect_identical(
+    kazam_test_query("SELECT /* a\nb */ 2 AS x /**/")$columns,
+    list(2L)
+  )
+  expect_match(
+    kazam_test_query_error("SELECT 1 /* open"),
+    "Unterminated comment"
+  )
+})
+
+test_that("placeholder numbers must be in range", {
+  expect_identical(
+    kazam_test_query_error("SELECT $99999999999"),
+    "Invalid parameter number: $99999999999"
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT $0"),
+    "Invalid parameter number: $0"
+  )
+})
+
+test_that("a number must not run into a word, and SELECT * needs FROM", {
+  expect_identical(
+    kazam_test_query_error("SELECT 1e"),
+    "Syntax error at or near \"1e\""
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT *"),
+    "SELECT * needs a FROM clause"
+  )
+})
+
+test_that("casts to whole numbers round halves away from zero", {
+  rel <- kazam_test_query(
+    "SELECT CAST(2.5 AS INTEGER), CAST(-1.5 AS INTEGER), CAST(-2.5 AS BIGINT), CAST(0.4 AS INTEGER)"
+  )
+  expect_identical(rel$columns, list(3L, -2L, -3, 0L))
+})
+
+test_that("a UNION of numbers and text gives text", {
+  rel <- kazam_test_query("SELECT 1 AS a UNION SELECT 'a'")
+  expect_identical(rel$types, "VARCHAR")
+  expect_identical(rel$columns[[1]], c("1", "a"))
+})
+
+test_that("times are validated, and dates are written with four-digit years", {
+  expect_match(
+    kazam_test_query_error("SELECT CAST('25:00:00' AS TIME)"),
+    "Cannot convert"
+  )
+  expect_match(
+    kazam_test_query_error("SELECT CAST('12:60' AS TIME)"),
+    "Cannot convert"
+  )
+  expect_match(
+    kazam_test_query_error("SELECT CAST('12:00:60' AS TIME)"),
+    "Cannot convert"
+  )
+  expect_identical(
+    kazam_test_query("SELECT CAST('24:00:00' AS TIME)")$columns[[1]],
+    as.difftime(86400, units = "secs")
+  )
+  rel <- kazam_test_query(paste(
+    "SELECT CAST(CAST('0099-01-02' AS DATE) AS VARCHAR),",
+    "CAST(CAST('0099-01-02 01:02:03' AS TIMESTAMP) AS VARCHAR)"
+  ))
+  expect_identical(rel$columns, list("0099-01-02", "0099-01-02 01:02:03"))
+})

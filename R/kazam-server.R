@@ -193,6 +193,21 @@ kazam_sql_tokenize <- function(sql) {
 
     if (is_space[[i]]) {
       i <- i + 1L
+    } else if (ch == "-" && next_ch == "-") {
+      # A line comment runs to the end of the line.
+      while (i <= n && chars[[i]] != "\n") {
+        i <- i + 1L
+      }
+    } else if (ch == "/" && next_ch == "*") {
+      # A block comment runs to the next */.
+      j <- i + 2L
+      while (j < n && !(chars[[j]] == "*" && chars[[j + 1L]] == "/")) {
+        j <- j + 1L
+      }
+      if (j >= n) {
+        kazam_server_error("Unterminated comment at position ", i)
+      }
+      i <- j + 2L
     } else if (ch %in% c("x", "X") && next_ch == "'") {
       # A blob literal is hexadecimal text in quotes, prefixed with X.
       quoted <- kazam_sql_scan_quoted(chars, i + 1L)
@@ -207,6 +222,14 @@ kazam_sql_tokenize <- function(sql) {
       i <- end + 1L
     } else if (is_digit[[i]] || (ch == "." && next_ch %in% 0:9)) {
       end <- kazam_sql_scan_number(chars, i)
+      # A number must not run into a word, as in 1e or 1abc.
+      if (end < n && is_word[[end + 1L]]) {
+        kazam_server_error(
+          "Syntax error at or near \"",
+          text(i, run_end(is_word, end + 1L)),
+          "\""
+        )
+      }
       add("number", text(i, end), i, end)
       i <- end + 1L
     } else if (ch == "'") {
@@ -505,6 +528,11 @@ kazam_sql_parse_select <- function(p) {
   if (kazam_sql_accept_keyword(p, "FROM")) {
     from <- kazam_sql_parse_from(p)
   }
+  if (
+    is.null(from) && any(vapply(items, function(item) item$star, logical(1)))
+  ) {
+    kazam_server_error("SELECT * needs a FROM clause")
+  }
   where <- NULL
   if (kazam_sql_accept_keyword(p, "WHERE")) {
     where <- kazam_sql_parse_expr(p)
@@ -761,7 +789,12 @@ kazam_sql_parse_param <- function(p, text) {
   if (text == "?") {
     index <- p$n_params + 1L
   } else {
-    index <- as.integer(substring(text, 2))
+    # Read as a double first: a huge number does not fit into an integer.
+    index <- as.numeric(substring(text, 2))
+    if (index < 1 || index > 9999) {
+      kazam_server_error("Invalid parameter number: ", text)
+    }
+    index <- as.integer(index)
   }
   p$n_params <- max(p$n_params, index)
   list(kind = "param", index = index)
@@ -848,7 +881,12 @@ kazam_sql_common_type <- function(a, b) {
     # The wider of the two, in the order of kazam_sql_numeric_types.
     return(numeric[max(match(c(a, b), numeric))])
   }
-  # Text is read as the other type, so that '2020-01-01' compares to a DATE.
+  # Numbers combined with text become text, as in a UNION of 1 and 'a'.
+  if (all(c(a, b) %in% c(numeric, "VARCHAR"))) {
+    return("VARCHAR")
+  }
+  # Other types read text as their own,
+  # so that '2020-01-01' compares to a DATE.
   if (a == "VARCHAR") {
     return(b)
   }
@@ -908,7 +946,7 @@ kazam_sql_convert_number <- function(x, to) {
     to,
     BOOLEAN = x != 0,
     INTEGER = {
-      x <- round(x)
+      x <- kazam_sql_round(x)
       if (any(abs(x) > .Machine$integer.max, na.rm = TRUE)) {
         kazam_server_error(
           "Out of range for INTEGER: ",
@@ -917,9 +955,15 @@ kazam_sql_convert_number <- function(x, to) {
       }
       as.integer(x)
     },
-    BIGINT = round(x),
+    BIGINT = kazam_sql_round(x),
     DOUBLE = x
   )
+}
+
+# Rounds halves away from zero, as duckdb and Postgres do,
+# while R's round() rounds halves to even.
+kazam_sql_round <- function(x) {
+  sign(x) * floor(abs(x) + 0.5)
 }
 
 # Reads text as a value of another type.
@@ -966,7 +1010,14 @@ kazam_sql_parse_time <- function(text) {
   seconds <- rep(NA_real_, length(text))
   seconds[ok] <- vapply(
     strsplit(text[ok], ":", fixed = TRUE),
-    function(parts) sum(as.numeric(parts) * c(3600, 60, 1)[seq_along(parts)]),
+    function(parts) {
+      parts <- as.numeric(parts)
+      # Hours up to 24, for the end of a day; minutes and seconds up to 59.
+      if (parts[[1]] > 24 || any(parts[-1] >= 60)) {
+        return(NA_real_)
+      }
+      sum(parts * c(3600, 60, 1)[seq_along(parts)])
+    },
     numeric(1)
   )
   seconds
@@ -1032,10 +1083,10 @@ kazam_sql_format_text <- function(x, from) {
     INTEGER = ,
     DOUBLE = as.character(x),
     BIGINT = formatC(x, format = "f", digits = 0),
-    DATE = format(x, "%Y-%m-%d"),
+    DATE = kazam_sql_format_date(as.double(x)),
     TIME = kazam_sql_format_time(as.double(x)),
     TIMESTAMP = paste(
-      format(x, "%Y-%m-%d", tz = "UTC"),
+      kazam_sql_format_date(floor(as.double(x) / 86400)),
       kazam_sql_format_time(as.double(x) %% 86400)
     ),
     BLOB = vapply(
@@ -1049,6 +1100,13 @@ kazam_sql_format_text <- function(x, from) {
   text <- as.character(text)
   text[kazam_sql_is_missing(x)] <- NA
   text
+}
+
+# Days since 1970-01-01 as 'YYYY-MM-DD', with four digits for the year,
+# also before the year 1000, which format() would write with fewer.
+kazam_sql_format_date <- function(days) {
+  date <- as.POSIXlt(as.Date(days, origin = "1970-01-01"), tz = "UTC")
+  sprintf("%04d-%02d-%02d", date$year + 1900L, date$mon + 1L, date$mday)
 }
 
 # Seconds since midnight as 'HH:MM:SS', with fractional seconds if any.
@@ -1242,7 +1300,9 @@ kazam_sql_order <- function(rel, order_by, ctx) {
     if (v$type == "BLOB") {
       kazam_server_error("Cannot sort BLOB values")
     }
-    xtfrm(unclass(v$value))
+    # Text sorts by bytes (in UTF-8), as in duckdb, whatever the locale:
+    # method = "radix" below compares strings in the C locale.
+    as.vector(unclass(v$value))
   })
   descending <- vapply(order_by, function(item) item$descending, logical(1))
   rows <- do.call(

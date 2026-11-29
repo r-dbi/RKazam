@@ -189,3 +189,9 @@ test_that("the `bigint` argument decides how 64-bit integers are returned", {
   )
   expect_error(DBI::dbConnect(Kazam(), bigint = "nope"))
 })
+
+test_that("an out-of-range placeholder is an error, not a crash", {
+  con <- DBI::dbConnect(Kazam())
+  expect_error(DBI::dbSendQuery(con, "SELECT $99999999999"), "parameter number")
+  DBI::dbDisconnect(con)
+})
