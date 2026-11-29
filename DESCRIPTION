@@ -16,6 +16,7 @@ Depends:
 Imports: 
     DBI (>= 1.2.0),
     methods,
+    RSQLite,
     testthat
 Suggests: 
     covr,
@@ -34,6 +35,7 @@ Collate:
     'Connection.R'
     'Result.R'
     'ResultArrow.R'
+    'data-type.R'
     'dbAppendTable_Connection_character_data.frame.R'
     'dbBegin_Connection.R'
     'dbBind_Result.R'

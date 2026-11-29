@@ -26,9 +26,8 @@ Kazam <- function() {
 setClass(
   "KazamDriver",
   contains = "DBIDriver",
-  slots = list(
-    # TODO: Add slots
-  )
+  # The driver holds no state, it only serves for method dispatch.
+  slots = list()
 )
 
 #' @export
