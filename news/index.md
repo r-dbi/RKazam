@@ -1,5 +1,17 @@
 # Changelog
 
+## RKazam 0.0.0.9063 (2026-11-28)
+
+### Chore
+
+- Tidy DESCRIPTION with usethis::use_tidy_description()
+  ([\#128](https://github.com/r-dbi/RKazam/issues/128)).
+
+### Continuous integration
+
+- Sync the workflows with cynkra/cynkratemplate
+  ([\#127](https://github.com/r-dbi/RKazam/issues/127)).
+
 ## RKazam 0.0.0.9062 (2026-11-27)
 
 ### Continuous integration
