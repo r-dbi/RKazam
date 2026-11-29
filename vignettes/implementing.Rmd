@@ -257,3 +257,7 @@ Fix the first failure in a run before looking at the others.
    executing replies with the rows affected and an empty, completed result, so `dbFetch()` warns and returns an empty data frame.
    The DBItest context connects to a named database so that tables are visible across connections;
    skip args for tables move to the `dbGetRowsAffected()` and `dbExistsTable()` groups, because `dbExecute()` and the template `dbExistsTable()` still block them.
+19. [#158](https://github.com/r-dbi/RKazam/pull/158):
+   implement `dbGetRowsAffected()` for results through `glue_rows_affected()`, which fails once the result is cleared and otherwise asks the new client verb `kazam_client_rows_affected()`.
+   Like `PQcmdTuples()`, the client answers with the count that the server sent with its reply to execute, zero for queries, so the server is unchanged;
+   `dbExecute()` now returns a value, the table tests run, and the skip args of the `dbGetRowsAffected()` group are removed.

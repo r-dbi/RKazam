@@ -374,7 +374,10 @@ test_that("tables created by statements are read back with their types", {
 test_that("glue_rows_affected() reports changed rows until the result is cleared", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
-  res <- dbSendStatement(con, "CREATE TABLE t AS SELECT 1 AS a UNION ALL SELECT 2")
+  res <- dbSendStatement(
+    con,
+    "CREATE TABLE t AS SELECT 1 AS a UNION ALL SELECT 2"
+  )
   expect_identical(glue_rows_affected(res), 2L)
   dbClearResult(res)
   expect_error(glue_rows_affected(res), "cleared")
