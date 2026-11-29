@@ -11,3 +11,9 @@ test_that("each new object gets its own state", {
   res2 <- KazamResultArrow(con1, "SELECT 1", inner = NULL)
   expect_false(identical(res1@state, res2@state))
 })
+
+test_that("each object created with new() gets its own state", {
+  for (class in c("KazamConnection", "KazamResult", "KazamResultArrow")) {
+    expect_false(identical(new(class)@state, new(class)@state), label = class)
+  }
+})
