@@ -17,3 +17,14 @@ test_that("each object created with new() gets its own state", {
     expect_false(identical(new(class)@state, new(class)@state), label = class)
   }
 })
+
+test_that("an object keeps its state when initialized again or copied with new()", {
+  for (class in c("KazamConnection", "KazamResult", "KazamResultArrow")) {
+    obj <- new(class)
+    expect_true(identical(initialize(obj)@state, obj@state), label = class)
+    expect_true(identical(new(class, obj)@state, obj@state), label = class)
+  }
+
+  con <- KazamConnection()
+  expect_true(identical(initialize(con, dbname = "a")@state, con@state))
+})
