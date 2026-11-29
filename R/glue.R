@@ -234,11 +234,35 @@ glue_bigint <- function(x, bigint) {
 glue_close_result_of <- function(conn) {
   result <- conn@state$result
   conn@state$result <- NULL
-  if (is.null(result) || is.null(result$statement)) {
+  glue_finalize_result(result)
+}
+
+# Clears a result: the client finalizes the statement,
+# which lets the server free the rows that were not fetched.
+# The connection forgets the result if it is still its open one,
+# so that the next query does not warn about it.
+# Clearing twice is harmless but suspicious, so DBI asks for a warning.
+glue_clear_result <- function(res) {
+  conn_state <- res@connection@state
+  if (identical(conn_state$result, res@state)) {
+    conn_state$result <- NULL
+  }
+  if (!glue_finalize_result(res@state)) {
+    warning("The result has already been cleared.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# Finalizes the statement of a result state, if it is still open.
+# The state forgets the statement: dbFetch() and friends then know
+# that the result has been cleared.
+# Returns whether the statement was open.
+glue_finalize_result <- function(state) {
+  if (is.null(state) || is.null(state$statement)) {
     return(FALSE)
   }
-  kazam_client_finalize(result$statement)
-  result$statement <- NULL
+  kazam_client_finalize(state$statement)
+  state$statement <- NULL
   TRUE
 }
 
