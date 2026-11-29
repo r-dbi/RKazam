@@ -241,6 +241,16 @@ glue_has_completed <- function(res) {
   kazam_client_has_completed(stmt)
 }
 
+# The statement of a result is the SQL text its client statement handle was prepared from.
+# A cleared result has no handle any more, so this fails, as the DBI spec asks.
+glue_get_statement <- function(res) {
+  stmt <- res@state$statement
+  if (is.null(stmt)) {
+    stop("The result has been cleared.", call. = FALSE)
+  }
+  kazam_client_sql(stmt)
+}
+
 # A result is valid as long as its statement is open:
 # it has not been cleared, and its connection has not been closed.
 # Like dbIsValid() for connections, this never fails.

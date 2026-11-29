@@ -197,6 +197,17 @@ kazam_client_has_completed <- function(stmt) {
   stmt$completed
 }
 
+# Like sqlite3_sql() in SQLite or a cursor's `query` attribute in DB-API drivers,
+# returns the SQL text the statement was prepared from.
+# The handle remembers it, so no round trip is needed;
+# a finalized handle refuses, as for every other verb.
+kazam_client_sql <- function(stmt) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  stmt$sql
+}
+
 # Like checking a cursor's `closed` attribute in a DB-API driver,
 # tells whether a statement handle can still be used:
 # it has not been finalized, and its connection is still open.
