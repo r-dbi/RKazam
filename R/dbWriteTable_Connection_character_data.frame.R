@@ -46,6 +46,10 @@ dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value,
   }
 
   value <- sqlRownamesToColumn(value, row.names)
+  # dbWriteTable() creates VARCHAR columns for factors (see dbDataType()),
+  # so storing them as text is expected here, unlike in dbAppendTable().
+  is_factor <- vapply(value, is.factor, logical(1))
+  value[is_factor] <- lapply(value[is_factor], as.character)
 
   if (!append || overwrite) {
     if (is.null(field.types)) {

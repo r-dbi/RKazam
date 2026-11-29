@@ -8,6 +8,14 @@ dbAppendTable_KazamConnection <- function(conn, name, value, ..., row.names = NU
   }
   stopifnot(is.data.frame(value))
 
+  # Kazam has no type for factors: they are stored as text,
+  # and come back as character, so DBI asks for a warning.
+  is_factor <- vapply(value, is.factor, logical(1))
+  if (any(is_factor)) {
+    warning("Factors converted to character.", call. = FALSE)
+    value[is_factor] <- lapply(value[is_factor], as.character)
+  }
+
   query <- sqlAppendTable(
     con = conn,
     table = name,

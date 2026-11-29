@@ -118,8 +118,10 @@ glue_client <- function(conn) {
 
 # Results ---------------------------------------------------------------------
 
-# Sends a query and returns the state environment for the KazamResult object,
-# which holds the client's statement handle.
+# Sends a query or a statement and returns the state environment
+# for the KazamResult object, which holds the client's statement handle.
+# The client handles both alike: a statement, such as INSERT,
+# is a query whose result has no columns and is complete once executed.
 # The statement is prepared, then executed right away,
 # unless it has placeholders: then it waits for values from dbBind().
 # A statement that fails to execute is finalized, so that the server forgets it.
@@ -164,6 +166,16 @@ glue_fetch <- function(res, n) {
   # The client knows nothing about Inf: a negative number means "all rows".
   if (is.infinite(n)) {
     n <- -1
+  }
+  # A statement such as INSERT returns no rows: DBI asks for an empty data frame,
+  # with a warning, because fetching from it is most likely a mistake.
+  if (length(kazam_client_columns(stmt)$names) == 0) {
+    warning(
+      "Fetching from a statement, which returns no rows. ",
+      "Use dbSendQuery() for queries.",
+      call. = FALSE
+    )
+    return(data.frame())
   }
   chunk <- kazam_client_fetch(stmt, n)
 

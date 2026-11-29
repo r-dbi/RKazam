@@ -192,8 +192,8 @@ test_that("the parser reports invalid SQL", {
     "Unknown type: FOO"
   )
   expect_identical(
-    kazam_test_query_error("INSERT INTO t VALUES (1)"),
-    "Syntax error at or near \"INSERT\""
+    kazam_test_query_error("DELETE t"),
+    "Syntax error at or near \"t\""
   )
 })
 
@@ -615,4 +615,212 @@ test_that("24:00 is the end of the day, but nothing after it", {
     kazam_test_query_error("SELECT CAST('24:00:00.5' AS TIME)"),
     "Cannot convert"
   )
+})
+
+test_that("statements other than queries parse into their own kinds", {
+  ast <- kazam_sql_parse(
+    "CREATE TEMPORARY TABLE \"t 1\" (a INTEGER, b varchar, c REAL)"
+  )
+  expect_identical(ast$kind, "create")
+  expect_identical(ast$name, "t 1")
+  expect_true(ast$temporary)
+  expect_identical(ast$columns$types, c("INTEGER", "VARCHAR", "DOUBLE"))
+
+  ast <- kazam_sql_parse("INSERT INTO t (a, b) VALUES (1, 'x'), (2, NULL)")
+  expect_identical(ast$kind, "insert")
+  expect_identical(ast$columns, c("a", "b"))
+  expect_length(ast$rows, 2)
+
+  ast <- kazam_sql_parse("UPDATE t SET b = b + 1 WHERE a = ? AND b = ?")
+  expect_identical(ast$kind, "update")
+  expect_identical(ast$n_params, 2L)
+
+  expect_identical(kazam_sql_parse("DELETE FROM t")$kind, "delete")
+  ast <- kazam_sql_parse("DROP TABLE IF EXISTS t;")
+  expect_identical(ast$kind, "drop")
+  expect_true(ast$if_exists)
+})
+
+test_that("tables are created, filled, changed, and dropped", {
+  id <- kazam_test_session()
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+
+  expect_identical(
+    kazam_test_run(id, "CREATE TABLE t (a INTEGER, b VARCHAR)")$rows_affected,
+    0L
+  )
+  expect_identical(
+    kazam_test_run(
+      id,
+      "INSERT INTO t VALUES (1, 'x'), (2, 'y'), (3, NULL)"
+    )$rows_affected,
+    3L
+  )
+  expect_identical(
+    kazam_test_run(
+      id,
+      "UPDATE t SET a = a * 10, b = 'z' WHERE b = 'y'"
+    )$rows_affected,
+    1L
+  )
+  expect_identical(
+    kazam_test_run(id, "DELETE FROM t WHERE b IS NULL")$rows_affected,
+    1L
+  )
+  out <- kazam_test_run(id, "SELECT * FROM t ORDER BY a")
+  expect_identical(out$rows_affected, 0L)
+  expect_identical(out$columns, list(a = c(1L, 20L), b = c("x", "z")))
+
+  expect_identical(kazam_test_run(id, "DELETE FROM t")$rows_affected, 2L)
+  expect_identical(
+    kazam_test_run(id, "SELECT a FROM t")$columns,
+    list(a = integer())
+  )
+
+  kazam_test_run(id, "DROP TABLE t")
+  expect_error(kazam_test_run(id, "SELECT * FROM t"), "Table not found: t")
+  expect_silent(kazam_test_run(id, "DROP TABLE IF EXISTS t"))
+})
+
+test_that("inserted values are converted to the types of the columns", {
+  id <- kazam_test_session()
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+
+  kazam_test_run(
+    id,
+    "CREATE TABLE t (b BOOLEAN, i INTEGER, d DOUBLE, s VARCHAR, dt DATE, r BLOB)"
+  )
+  kazam_test_run(
+    id,
+    "INSERT INTO t VALUES (1, 2.6, 3, 4.5, '2020-01-02', X'0102'), (0, '7', NULL, 'x', NULL, NULL)"
+  )
+  # Columns that are not listed get NULL.
+  kazam_test_run(id, "INSERT INTO t (s, i) VALUES ('only', 8)")
+  out <- kazam_test_run(id, "SELECT * FROM t")
+  expect_identical(out$columns$b, c(TRUE, FALSE, NA))
+  expect_identical(out$columns$i, c(3L, 7L, 8L))
+  expect_identical(out$columns$d, c(3, NA, NA))
+  expect_identical(out$columns$s, c("4.5", "x", "only"))
+  expect_identical(out$columns$dt, as.Date(c("2020-01-02", NA, NA)))
+  expect_identical(out$columns$r, list(as.raw(1:2), NULL, NULL))
+  expect_identical(
+    out$types,
+    c("BOOLEAN", "INTEGER", "DOUBLE", "VARCHAR", "DATE", "BLOB")
+  )
+
+  expect_error(
+    kazam_test_run(id, "INSERT INTO t (i) VALUES ('abc')"),
+    "Cannot convert 'abc' to INTEGER"
+  )
+})
+
+test_that("tables can be created from and filled with queries", {
+  id <- kazam_test_session()
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+
+  expect_identical(
+    kazam_test_run(
+      id,
+      "CREATE TABLE t AS SELECT 1.5 AS a, NULL AS b"
+    )$rows_affected,
+    1L
+  )
+  expect_identical(
+    kazam_test_run(id, "INSERT INTO t SELECT a * 2, TRUE FROM t")$rows_affected,
+    1L
+  )
+  out <- kazam_test_run(id, "SELECT * FROM t")
+  expect_identical(out$columns, list(a = c(1.5, 3), b = c(NA, TRUE)))
+  expect_identical(out$types, c("DOUBLE", "BOOLEAN"))
+})
+
+test_that("statements report clear errors", {
+  id <- kazam_test_session()
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+
+  kazam_test_run(id, "CREATE TABLE t (a INTEGER, b INTEGER)")
+  expect_error(
+    kazam_test_run(id, "CREATE TABLE t (a INTEGER)"),
+    "Table already exists: t"
+  )
+  expect_error(
+    kazam_test_run(id, "CREATE TABLE u (a INTEGER, a VARCHAR)"),
+    "Duplicate column name: a"
+  )
+  expect_error(
+    kazam_test_run(id, "INSERT INTO nope VALUES (1)"),
+    "Table not found: nope"
+  )
+  expect_error(
+    kazam_test_run(id, "INSERT INTO t VALUES (1)"),
+    "INSERT has 1 values but 2 target columns"
+  )
+  expect_error(
+    kazam_test_run(id, "INSERT INTO t (a, c) VALUES (1, 2)"),
+    "Column not found: c"
+  )
+  expect_error(
+    kazam_test_run(id, "UPDATE t SET a = 1 WHERE 1"),
+    "WHERE must be BOOLEAN"
+  )
+  expect_error(kazam_test_run(id, "DROP TABLE nope"), "Table not found: nope")
+  expect_error(
+    kazam_test_run(id, "CREATE TABLE u (a TEXT)"),
+    "Unknown type: TEXT"
+  )
+})
+
+test_that("tables are shared by a database, temporary tables are not", {
+  a <- kazam_test_session("kazam-test-shared")
+  b <- kazam_test_session("kazam-test-shared")
+  on.exit({
+    kazam_test_run(a, "DROP TABLE IF EXISTS t")
+    kazam_server_request(a, list(op = "close_session"))
+    kazam_server_request(b, list(op = "close_session"))
+  })
+
+  kazam_test_run(a, "CREATE TABLE t (a INTEGER)")
+  kazam_test_run(a, "INSERT INTO t VALUES (1)")
+  expect_identical(kazam_test_run(b, "SELECT a FROM t")$columns, list(a = 1L))
+
+  # A temporary table is seen only by its session,
+  # where it hides the database table of the same name.
+  kazam_test_run(b, "CREATE TEMPORARY TABLE t (a VARCHAR)")
+  kazam_test_run(b, "INSERT INTO t VALUES ('temp')")
+  expect_identical(
+    kazam_test_run(b, "SELECT a FROM t")$columns,
+    list(a = "temp")
+  )
+  expect_identical(kazam_test_run(a, "SELECT a FROM t")$columns, list(a = 1L))
+  expect_error(
+    kazam_test_run(a, "DROP TEMPORARY TABLE t"),
+    "Table not found: t"
+  )
+
+  # Temporary tables go away with their session.
+  kazam_server_request(b, list(op = "close_session"))
+  b <- kazam_test_session("kazam-test-shared")
+  expect_identical(kazam_test_run(b, "SELECT a FROM t")$columns, list(a = 1L))
+})
+
+test_that("executing a statement completes it without columns", {
+  id <- kazam_test_session()
+  on.exit(kazam_server_request(id, list(op = "close_session")))
+  statement <- kazam_server_request(
+    id,
+    list(op = "prepare", sql = "CREATE TABLE t (a INTEGER)")
+  )$statement
+  reply <- kazam_server_request(id, list(op = "execute", statement = statement))
+  expect_identical(
+    reply$columns,
+    list(names = character(), types = character())
+  )
+  expect_true(reply$completed)
+  expect_identical(reply$rows_affected, 0L)
+  reply <- kazam_server_request(
+    id,
+    list(op = "fetch", statement = statement, n = -1)
+  )
+  expect_identical(reply$nrow, 0L)
+  expect_true(reply$completed)
 })
