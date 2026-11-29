@@ -294,3 +294,16 @@ test_that("kazam_client_begin() starts a transaction on the server", {
   kazam_client_disconnect(con)
   expect_error(kazam_client_begin(con), "closed")
 })
+
+test_that("kazam_client_commit() commits the transaction on the server", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  expect_error(kazam_client_commit(con), "No transaction is active")
+  kazam_client_begin(con)
+  kazam_client_exec(con, "CREATE TABLE t (a INTEGER)")
+  kazam_client_commit(con)
+  expect_identical(kazam_client_tables(con), "t")
+  expect_error(kazam_client_commit(con), "No transaction is active")
+  kazam_client_disconnect(con)
+  expect_error(kazam_client_commit(con), "closed")
+})

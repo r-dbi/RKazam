@@ -1175,3 +1175,54 @@ test_that("BEGIN gives the session a private working copy of the tables", {
   )
   expect_error(kazam_test_run(b, "SELECT a FROM created"), "Table not found")
 })
+
+test_that("COMMIT parses, with or without TRANSACTION", {
+  expect_identical(kazam_sql_parse("COMMIT")$kind, "commit")
+  expect_identical(kazam_sql_parse("commit transaction;")$kind, "commit")
+  expect_error(kazam_sql_parse("COMMIT WORK"), "Syntax error")
+})
+
+test_that("COMMIT publishes the changes of the transaction", {
+  dbname <- "kazam-test-commit"
+  a <- kazam_test_session(dbname)
+  b <- kazam_test_session(dbname)
+  on.exit({
+    kazam_server_request(a, list(op = "close_session"))
+    for (name in c("changed", "untouched", "dropped", "created")) {
+      kazam_test_run(b, paste("DROP TABLE IF EXISTS", name))
+    }
+    kazam_server_request(b, list(op = "close_session"))
+  })
+  expect_error(kazam_test_run(a, "COMMIT"), "No transaction is active")
+
+  kazam_test_run(a, "CREATE TABLE changed (a INTEGER)")
+  kazam_test_run(a, "CREATE TABLE untouched (a INTEGER)")
+  kazam_test_run(a, "CREATE TABLE dropped (a INTEGER)")
+  kazam_test_run(a, "CREATE TEMPORARY TABLE temp (a INTEGER)")
+
+  kazam_test_run(a, "BEGIN")
+  kazam_test_run(a, "INSERT INTO changed VALUES (1)")
+  kazam_test_run(a, "DROP TABLE dropped")
+  kazam_test_run(a, "CREATE TABLE created (a INTEGER)")
+  kazam_test_run(a, "INSERT INTO temp VALUES (2)")
+  # Meanwhile, another session changes tables, too.
+  kazam_test_run(b, "INSERT INTO changed VALUES (3)")
+  kazam_test_run(b, "INSERT INTO untouched VALUES (4)")
+
+  expect_identical(kazam_test_run(a, "COMMIT")$rows_affected, 0L)
+  expect_null(kazam_server_session(a)$transaction)
+  # The last commit wins for a table that the transaction changed,
+  expect_identical(kazam_test_run(b, "SELECT a FROM changed")$columns$a, 1L)
+  # tables it did not touch keep the other session's changes,
+  expect_identical(kazam_test_run(b, "SELECT a FROM untouched")$columns$a, 4L)
+  # and dropped and created tables are published.
+  expect_error(kazam_test_run(b, "SELECT a FROM dropped"), "Table not found")
+  expect_identical(
+    kazam_test_run(b, "SELECT a FROM created")$columns$a,
+    integer()
+  )
+  expect_identical(kazam_test_run(a, "SELECT a FROM temp")$columns$a, 2L)
+
+  # The transaction is over.
+  expect_error(kazam_test_run(a, "COMMIT TRANSACTION"), "No transaction")
+})

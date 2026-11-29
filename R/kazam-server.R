@@ -535,6 +535,9 @@ kazam_sql_parse_statement <- function(p) {
   if (kazam_sql_at_keyword(p, "BEGIN")) {
     return(kazam_sql_parse_begin(p))
   }
+  if (kazam_sql_at_keyword(p, "COMMIT")) {
+    return(kazam_sql_parse_commit(p))
+  }
   kazam_sql_parse_query(p)
 }
 
@@ -672,6 +675,13 @@ kazam_sql_parse_begin <- function(p) {
   kazam_sql_expect_keyword(p, "BEGIN")
   kazam_sql_accept_keyword(p, "TRANSACTION")
   list(kind = "begin")
+}
+
+# COMMIT ends the transaction and publishes its changes, see "Transactions".
+kazam_sql_parse_commit <- function(p) {
+  kazam_sql_expect_keyword(p, "COMMIT")
+  kazam_sql_accept_keyword(p, "TRANSACTION")
+  list(kind = "commit")
 }
 
 kazam_sql_parse_query <- function(p) {
@@ -1894,7 +1904,8 @@ kazam_sql_eval_statement <- function(ast, ctx) {
     update = kazam_sql_eval_update(ast, ctx),
     delete = kazam_sql_eval_delete(ast, ctx),
     drop = kazam_sql_eval_drop(ast, ctx),
-    begin = kazam_server_begin(ctx$session)
+    begin = kazam_server_begin(ctx$session),
+    commit = kazam_server_commit(ctx$session)
   )
 }
 
@@ -2130,13 +2141,16 @@ kazam_sql_eval_drop <- function(ast, ctx) {
 # Copying is cheap: an environment holds references to the relations,
 # and R copies a relation only when a statement changes it (copy-on-write),
 # so the copy shares every table that the transaction does not touch.
-# The originals stay as they were at BEGIN, a snapshot of the state before:
-# ROLLBACK only needs to drop the working copies,
-# and COMMIT replaces the session's temporary tables by their working copy
-# and writes the shared tables that the transaction changed
-# into the database, where the other sessions see them.
-# To tell what changed, BEGIN also keeps the list of shared tables it copied:
-# a table that other sessions changed meanwhile is overwritten only
+# The transaction never writes to the originals,
+# so ROLLBACK only needs to discard the working copies.
+# COMMIT replaces the session's temporary tables by their working copy
+# and writes the shared tables that the transaction changed, created, or dropped
+# into the database, where the other sessions see them, see kazam_server_commit().
+# To tell what changed, BEGIN also keeps the list of shared tables it copied.
+# This list, like the working copy, keeps the shared tables as of BEGIN
+# alive in memory for as long as the transaction is open,
+# even after other sessions have replaced them.
+# A table that other sessions changed meanwhile is overwritten only
 # if the transaction changed it too (the last commit wins, without conflicts).
 # Closing the session drops an open transaction, like a ROLLBACK.
 # The working copies also isolate the transaction from other sessions:
@@ -2155,6 +2169,40 @@ kazam_server_begin <- function(session) {
     shared = list2env(shared, envir = new.env(parent = emptyenv())),
     snapshot = shared
   )
+  0L
+}
+
+# Ends the transaction of the session and publishes its changes;
+# the statement affects no rows.
+# A shared table counts as changed if its relation is no longer identical
+# to the one copied at BEGIN: a table that no statement changed
+# is still the very same object, which identical() recognizes at once.
+# Changed and new tables overwrite what is in the database now,
+# and tables that the transaction dropped are removed,
+# even if another session changed them in the meantime (last commit wins).
+# Tables the transaction did not touch keep the other sessions' changes.
+kazam_server_commit <- function(session) {
+  transaction <- session$transaction
+  if (is.null(transaction)) {
+    kazam_server_error("No transaction is active.")
+  }
+  database <- session$database$tables
+  snapshot <- transaction$snapshot
+  for (name in ls(transaction$shared, all.names = TRUE)) {
+    relation <- get(name, envir = transaction$shared, inherits = FALSE)
+    if (!identical(relation, snapshot[[name]])) {
+      assign(name, relation, envir = database)
+    }
+  }
+  dropped <- setdiff(names(snapshot), ls(transaction$shared, all.names = TRUE))
+  rm(
+    list = intersect(dropped, ls(database, all.names = TRUE)),
+    envir = database
+  )
+  # Temporary tables belong to this session alone, so the working copy
+  # simply replaces them.
+  session$temp_tables <- transaction$temp
+  session$transaction <- NULL
   0L
 }
 

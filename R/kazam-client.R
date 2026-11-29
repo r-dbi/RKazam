@@ -364,3 +364,9 @@ kazam_client_exec <- function(con, sql) {
 kazam_client_begin <- function(con) {
   kazam_client_exec(con, "BEGIN")
 }
+
+# COMMIT works the same way: the server publishes the transaction's changes,
+# or reports an error if no transaction is active.
+kazam_client_commit <- function(con) {
+  kazam_client_exec(con, "COMMIT")
+}
