@@ -15,9 +15,9 @@ dbConnect_KazamDriver <- function(drv, dbname = ":memory:", ...,
   # The data lives in a DuckDB database.
   # A back end for a real database would open a network connection
   # or a handle to a native library here.
-  store <- kazam_store_open(dbname)
+  opened <- kazam_store_open(dbname)
 
-  KazamConnection(dbname = dbname, store = store, bigint = bigint)
+  KazamConnection(dbname = dbname, store = opened$store, key = opened$key, bigint = bigint)
 }
 #' @rdname DBI
 #' @export

@@ -1,7 +1,7 @@
 #' @include Driver.R
 NULL
 
-KazamConnection <- function(dbname, store, bigint) {
+KazamConnection <- function(dbname, store, key, bigint) {
   # Mutable state lives in an environment:
   # S4 objects are copied on modification,
   # but all copies of a connection must see that it has been closed.
@@ -14,7 +14,7 @@ KazamConnection <- function(dbname, store, bigint) {
   # Is a transaction open? DuckDB doesn't support nested transactions.
   state$in_transaction <- FALSE
 
-  new("KazamConnection", dbname = dbname, bigint = bigint, state = state)
+  new("KazamConnection", dbname = dbname, key = key, bigint = bigint, state = state)
 }
 
 #' @rdname DBI
@@ -24,6 +24,8 @@ setClass(
   contains = "DBIConnection",
   slots = list(
     dbname = "character",
+    # The key of the database in the registry of the store, `NA` for an in-memory database
+    key = "character",
     bigint = "character",
     state = "environment"
   )

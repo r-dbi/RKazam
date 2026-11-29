@@ -23,7 +23,8 @@ Suggests:
     DBItest (>= 1.8.2),
     knitr,
     rmarkdown,
-    testthat
+    testthat,
+    withr
 VignetteBuilder: 
     knitr
 Remotes: 

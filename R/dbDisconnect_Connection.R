@@ -10,7 +10,7 @@ dbDisconnect_KazamConnection <- function(conn, ...) {
   # Failure to clear a result set is reported here
   kazam_clear_open_result(conn, "There is an open result set, clearing it.")
 
-  kazam_store_close(conn@dbname, conn@state$store)
+  kazam_store_close(conn@key, conn@state$store)
   conn@state$store <- NULL
   invisible(TRUE)
 }
