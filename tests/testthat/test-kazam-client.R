@@ -307,6 +307,7 @@ test_that("kazam_client_commit() commits the transaction on the server", {
   kazam_client_disconnect(con)
   expect_error(kazam_client_commit(con), "closed")
 })
+
 test_that("kazam_client_rollback() rolls the transaction back on the server", {
   con <- kazam_client_connect(":memory:")
   on.exit(kazam_client_disconnect(con))

@@ -2202,16 +2202,18 @@ kazam_server_commit <- function(session) {
   }
   database <- session$database$tables
   snapshot <- transaction$snapshot
+  # Drops come first: a transaction that dropped "y" and then created "Y"
+  # must end up with "Y", which removing "y" afterwards would delete again.
+  dropped <- setdiff(names(snapshot), ls(transaction$shared, all.names = TRUE))
+  for (name in dropped) {
+    kazam_server_remove_table(database, name)
+  }
   for (name in ls(transaction$shared, all.names = TRUE)) {
     relation <- get(name, envir = transaction$shared, inherits = FALSE)
     if (!identical(relation, snapshot[[name]])) {
       kazam_server_remove_table(database, name)
       assign(name, relation, envir = database)
     }
-  }
-  dropped <- setdiff(names(snapshot), ls(transaction$shared, all.names = TRUE))
-  for (name in dropped) {
-    kazam_server_remove_table(database, name)
   }
   # Temporary tables belong to this session alone, so the working copy
   # simply replaces them.

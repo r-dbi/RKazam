@@ -564,6 +564,7 @@ test_that("dbCommit() makes the transaction's changes visible to others", {
   dbDisconnect(con)
   expect_error(dbCommit(con), "closed")
 })
+
 test_that("dbRollback() discards the transaction's changes", {
   con <- dbConnect(Kazam(), dbname = "kazam-test-dbRollback")
   on.exit({

@@ -1226,6 +1226,7 @@ test_that("COMMIT publishes the changes of the transaction", {
   # The transaction is over.
   expect_error(kazam_test_run(a, "COMMIT TRANSACTION"), "No transaction")
 })
+
 test_that("COMMIT matches table names regardless of case", {
   dbname <- "kazam-test-commit-case"
   a <- kazam_test_session(dbname)
@@ -1250,6 +1251,25 @@ test_that("COMMIT matches table names regardless of case", {
     kazam_server_request(b, list(op = "tables"))$tables,
     "X"
   )
+})
+
+test_that("COMMIT keeps a table dropped and recreated with another case", {
+  dbname <- "kazam-test-commit-recreate"
+  a <- kazam_test_session(dbname)
+  on.exit({
+    kazam_test_run(a, "DROP TABLE IF EXISTS y")
+    kazam_server_request(a, list(op = "close_session"))
+  })
+  kazam_test_run(a, "CREATE TABLE y (a INTEGER)")
+  kazam_test_run(a, "BEGIN")
+  kazam_test_run(a, "DROP TABLE y")
+  kazam_test_run(a, "CREATE TABLE Y (b INTEGER)")
+  kazam_test_run(a, "COMMIT")
+  expect_identical(
+    kazam_server_request(a, list(op = "tables"))$tables,
+    "Y"
+  )
+  expect_identical(kazam_test_run(a, "SELECT b FROM y")$columns$b, integer())
 })
 
 test_that("ROLLBACK parses, with or without TRANSACTION", {
