@@ -485,3 +485,7 @@ so such tests get TODO entries too until both are converted.
 59. [#198](https://github.com/r-dbi/RKazam/pull/198):
    convert `dbRollback()`: `glue_rollback()` calls the client verb `rollback` through `glue_call()`, and the new `duckdb_client_rollback()` sends `ROLLBACK`, after asking `duckdb_client_in_transaction()` so that a rollback without a transaction fails with the Kazam server's message; an error from that check counts as an active transaction, because rolling back must end a transaction that an error has aborted.
    Removed the `dbRollback()` group of TODO skip args.
+60. [#199](https://github.com/r-dbi/RKazam/pull/199):
+   convert `dbFetchArrow()`: `glue_arrow_array()` asks the engine's client for the column types through `glue_call()` and converts the fetched data frame with nanoarrow as for the Kazam engine, so both engines give the same Arrow schema; duckdb's own Arrow output would need the query sent in duckdb's Arrow mode, which the client verbs do not know about.
+   duckdb's 64-bit integers reach Arrow exactly, through an internal `bigint = "arrow"` mode of `glue_bigint()`.
+   Removed the skip args for `arrow_send_query_trivial` and `arrow_send_query_params`; added those for the two timestamp round-trips that hit a nanoarrow precision warning, as for the Kazam engine.
