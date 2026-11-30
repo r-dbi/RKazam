@@ -1289,3 +1289,65 @@ test_that("dbListFields() on a duckdb connection matches the Kazam engine", {
   }
   expect_identical(fields$duckdb, fields$kazam)
 })
+
+test_that("dbListObjects() on a duckdb connection matches the Kazam engine", {
+  skip_if_not_installed("duckdb")
+  # Every connection is closed at the end, also if an expectation fails.
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    },
+    add = TRUE
+  )
+  objects <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    cons[[engine]] <- con
+    expect_identical(nrow(DBI::dbListObjects(con)), 0L)
+    DBI::dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TABLE b (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+    objects[[engine]] <- DBI::dbListObjects(con)
+    expect_identical(names(objects[[engine]]), c("table", "is_prefix"))
+    # The tables of dbListTables(), in its order, each as an Id with
+    # only a table component; no schemas, so no prefixes.
+    expect_identical(
+      objects[[engine]]$table,
+      I(lapply(c("t", sort(c("b", "My Table"))), function(x) {
+        DBI::Id(table = x)
+      }))
+    )
+    expect_identical(objects[[engine]]$is_prefix, rep(FALSE, 3))
+    # Nothing lies below a prefix, as no schemas are exposed.
+    expect_identical(nrow(DBI::dbListObjects(con, prefix = "main")), 0L)
+    expect_identical(
+      nrow(DBI::dbListObjects(con, prefix = DBI::Id(schema = "main"))),
+      0L
+    )
+    expect_error(DBI::dbListObjects(con, prefix = 1), "SQL, Id, or character")
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbListObjects(con), "closed")
+    expect_error(DBI::dbListObjects(con, prefix = "main"), "closed")
+  }
+  expect_identical(objects$duckdb, objects$kazam)
+})
+
+test_that("dbListObjects() on a duckdb connection lists what dbListTables() lists", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TABLE a (x INTEGER)")
+  # Views count; the tables of another schema do not,
+  # as dbListTables() does not list them.
+  DBI::dbExecute(con, "CREATE VIEW v AS SELECT 1 AS x")
+  DBI::dbExecute(con, "CREATE SCHEMA s")
+  DBI::dbExecute(con, "CREATE TABLE s.st (x INTEGER)")
+  objects <- DBI::dbListObjects(con)
+  expect_identical(
+    vapply(objects$table, function(x) x@name[["table"]], character(1)),
+    DBI::dbListTables(con)
+  )
+  expect_identical(DBI::dbListTables(con), sort(c("a", "v")))
+  expect_false(any(objects$is_prefix))
+})
