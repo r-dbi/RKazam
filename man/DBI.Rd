@@ -284,6 +284,8 @@ beyond the 32-bit range, as the DBI specification asks;
 an embedded database, behind the API of the Kazam client
 (\code{R/duckdb.R}).
 This is what a real back end does: it binds a native database library.
+Without the bit64 package, duckdb returns BIGINT values as doubles,
+which then count as DOUBLE, and \code{bigint} has no effect on them.
 \item \code{"kazam"} uses the home-grown Kazam client and server written in R
 (\code{R/kazam-client.R} and \code{R/kazam-server.R}).
 It supports only the SQL that the DBItest suite needs,

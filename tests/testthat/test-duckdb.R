@@ -546,6 +546,8 @@ test_that("dbGetRowCount() on a duckdb result counts fetched rows until cleared"
 })
 
 test_that("dbColumnInfo() on a duckdb result names the classes dbFetch() returns", {
+  # Without bit64, duckdb returns BIGINT as doubles, which look like DOUBLE.
+  skip_if_not_installed("bit64")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb", bigint = "character")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(

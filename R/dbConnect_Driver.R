@@ -15,6 +15,8 @@
 #'     an embedded database, behind the API of the Kazam client
 #'     (`R/duckdb.R`).
 #'     This is what a real back end does: it binds a native database library.
+#'     Without the bit64 package, duckdb returns BIGINT values as doubles,
+#'     which then count as DOUBLE, and `bigint` has no effect on them.
 #'   - `"kazam"` uses the home-grown Kazam client and server written in R
 #'     (`R/kazam-client.R` and `R/kazam-server.R`).
 #'     It supports only the SQL that the DBItest suite needs,
