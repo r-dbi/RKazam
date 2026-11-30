@@ -407,3 +407,6 @@ because DBItest disconnects its shared connection outside of any test, where a s
 38. [#177](https://github.com/r-dbi/RKazam/pull/177):
    implement `dbGetInfo()` for Arrow results through `glue_result_info()`, which returns the same fields as DBI's default method for ordinary results, from the glue functions behind `dbGetStatement()`, `dbGetRowCount()`, `dbGetRowsAffected()`, and `dbHasCompleted()`.
    This completes the home-grown back end: no stub skips anymore, only the documented `default_skip` entries and skips inside DBItest itself; no skip args changed.
+39. [#178](https://github.com/r-dbi/RKazam/pull/178):
+   start the second phase: `dbConnect(engine = "duckdb")` connects through the new duckdb client in `R/duckdb.R`, which the glue calls via `glue_call()`, see [Switching to duckdb](#switching-to-duckdb).
+   `dbConnect()`, `dbIsValid()`, and `dbDisconnect()` for connections work with duckdb; all other glue functions skip for duckdb connections, and a second DBItest run covers the duckdb engine; no skip args changed.

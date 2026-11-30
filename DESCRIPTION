@@ -15,7 +15,8 @@ Depends:
     R (>= 3.0.0)
 Imports: 
     DBI (>= 1.2.0),
-    methods
+    methods,
+    testthat
 Suggests: 
     bit64,
     blob,
@@ -24,8 +25,7 @@ Suggests:
     duckdb,
     knitr,
     nanoarrow,
-    rmarkdown,
-    testthat
+    rmarkdown
 VignetteBuilder: 
     knitr
 Remotes: 
