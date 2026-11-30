@@ -546,5 +546,5 @@ so that each diff shows exactly one step:
    convert `dbBindArrow()`: `glue_bind_arrow()` drops the last skip of the glue and binds the converted stream through `glue_bind()`, the same path as `dbBind()`, so times are bound as text on duckdb as there; an integer64 now reaches the duckdb client unchanged, so 64-bit integers stay exact, while the Kazam client converts it to the double its server stores.
    `glue_skip_if_duckdb()` has no callers left and is removed; no skip args changed.
 63. [#202](https://github.com/r-dbi/RKazam/pull/202):
-   make `"duckdb"` the default engine of `dbConnect()`, which moves duckdb from Suggests to Imports; `engine = "kazam"` keeps the home-grown client and server.
+   make `"duckdb"` the default engine of `dbConnect()`, which moves duckdb from Suggests to Imports; `engine = "kazam"` keeps the home-grown client and server, and `dbGetInfo()` for the driver reports the version of the new `duckdb_client_version()`.
    The duckdb DBItest context becomes the default one, and the Kazam context passes its engine explicitly and restores the duckdb context after its run; no skip args changed.
