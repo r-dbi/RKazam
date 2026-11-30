@@ -461,3 +461,6 @@ since then, only the few tests that skip at a result method converted later leak
 54. [#193](https://github.com/r-dbi/RKazam/pull/193):
    convert `dbRemoveTable()`, which used to write Kazam's `DROP TEMPORARY TABLE` itself: `glue_remove_table()` passes the plain name and the options `temporary` and `fail_if_missing` to the new client verb `drop_table` through `glue_call()`, and each client writes the statement in its engine's SQL; `duckdb_client_drop_table()` names a temporary table as `temp.main.<name>`, where duckdb keeps them, and otherwise lets duckdb resolve the name as `duckdb_client_tables()` does.
    Removed the skip arg for `remove_table_temporary_arg`.
+55. [#194](https://github.com/r-dbi/RKazam/pull/194):
+   convert `dbListFields()`: `glue_list_fields()` calls the client verb `table_columns` through `glue_call()`, and the new `duckdb_client_table_columns()` asks duckdb's `DESCRIBE`, which resolves the name as `duckdb_client_tables()` does (regardless of case, temporary tables first, then the search path, views included) and keeps the table's column order.
+   No skip args changed.
