@@ -261,9 +261,10 @@ glue_client <- function(conn) {
 
 # The server keeps track of the transaction, so glue keeps no state of its own:
 # whether one is active, and nesting errors, come from the server.
+# This holds for both engines: duckdb tracks its transactions as well,
+# and its client refuses a nested BEGIN as the Kazam server does.
 glue_begin <- function(conn) {
-  glue_skip_if_duckdb(conn@state, "dbBegin()")
-  kazam_client_begin(glue_client(conn))
+  glue_call(conn@state, "begin", glue_client(conn))
   invisible(TRUE)
 }
 
