@@ -335,3 +335,11 @@ If \code{NA} will add rows names if they are characters, otherwise will ignore.}
 \description{
 Implementations of pure virtual functions defined in the \code{DBI} package.
 }
+\section{dbListObjects()}{
+
+The connection exposes no schemas, so every object is a table
+and none is a prefix; for both engines, a prefix gives an empty result,
+e.g. \code{dbListObjects(con, prefix = Id(schema = "s"))} returns 0 rows
+even if a duckdb connection has a table \code{s.x}.
+}
+
