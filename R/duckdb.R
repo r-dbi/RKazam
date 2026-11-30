@@ -162,9 +162,14 @@ duckdb_client_types <- function() {
 # its temporary tables first, with their names as duckdb stores them.
 # duckdb's catalog functions duckdb_tables() and duckdb_views() also list
 # duckdb's internal objects, those of other attached databases,
-# and those of other schemas, which a bare name does not find:
+# and those of schemas that a bare name does not search:
 # only temporary objects (which live in the schema "main" of the database
-# "temp") and those of the connection's current database and schema are kept.
+# "temp") and those of the schemas of the current database that are
+# on the search path are kept.
+# current_schemas(true) gives those schemas, among them always "main",
+# which duckdb searches after the schemas of `SET schema` or `SET search_path`.
+# It gives schema names only, so a search path entry that names a schema
+# of another database is taken as a schema of the current one.
 # The Kazam server has no views, but duckdb lists them,
 # as the DBI specification of dbListTables() requires.
 duckdb_client_tables <- function(con) {
@@ -174,7 +179,8 @@ duckdb_client_tables <- function(con) {
   visible <- paste(
     "WHERE NOT internal AND (",
     "(temporary AND schema_name = 'main') OR",
-    "(database_name = current_database() AND schema_name = current_schema())",
+    "(database_name = current_database()",
+    "AND list_contains(current_schemas(true), schema_name))",
     ")"
   )
   sql <- paste(
@@ -191,8 +197,10 @@ duckdb_client_tables <- function(con) {
     sort(objects$name[objects$temporary]),
     sort(objects$name[!objects$temporary])
   )
-  # A temporary table hides a table of the same name (regardless of case),
-  # as in the Kazam server: the name finds the temporary one.
+  # A temporary table or view hides a table of the same name
+  # (regardless of case), as in the Kazam server: the name finds the temporary one.
+  # Tables of the same name in several schemas on the search path
+  # are listed once, whichever of them the name finds.
   names[!duplicated(tolower(names))]
 }
 
