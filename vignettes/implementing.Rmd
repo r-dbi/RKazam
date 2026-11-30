@@ -458,3 +458,6 @@ since then, only the few tests that skip at a result method converted later leak
 53. [#192](https://github.com/r-dbi/RKazam/pull/192):
    convert `dbExistsTable()`: `glue_exists_table()` calls the client through `glue_call()`, and the new `duckdb_client_table_exists()` looks the name up, regardless of case, among the tables that `duckdb_client_tables()` lists.
    Removed the skip arg for `arrow_write_table_arrow_visible_in_other_connection`; added one for `begin_write_commit` until `dbBegin()` is converted.
+54. [#193](https://github.com/r-dbi/RKazam/pull/193):
+   convert `dbRemoveTable()`, which used to write Kazam's `DROP TEMPORARY TABLE` itself: `glue_remove_table()` passes the plain name and the options `temporary` and `fail_if_missing` to the new client verb `drop_table` through `glue_call()`, and each client writes the statement in its engine's SQL; `duckdb_client_drop_table()` names a temporary table as `temp.main.<name>`, where duckdb keeps them, and otherwise lets duckdb resolve the name as `duckdb_client_tables()` does.
+   Removed the skip arg for `remove_table_temporary_arg`.
