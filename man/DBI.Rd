@@ -286,16 +286,14 @@ an embedded database, behind the API of the Kazam client
 (\code{R/duckdb.R}).
 This is what a real back end does: it binds a native database library.
 Without the bit64 package, duckdb returns BIGINT values as doubles,
-which then count as DOUBLE, and \code{bigint} has no effect on them.
+which then count as DOUBLE, so only the default \code{bigint = "numeric"}
+works; other values of \code{bigint} are an error.
 \item \code{"kazam"} uses the home-grown Kazam client and server written in R
 (\code{R/kazam-client.R} and \code{R/kazam-server.R}).
 It supports only the SQL that the DBItest suite needs,
 and stores BIGINT values as doubles, exact only up to 2^53.
 It is kept to show how a client talks to a server.
-}
-
-With either engine, \code{dbname} names a database in memory,
-shared by the connections of the R process that use the same name and engine.}
+}}
 
 \item{dbObj}{A object inheriting from \link[DBI:DBIDriver-class]{DBI::DBIDriver}
 or \link[DBI:DBIConnection-class]{DBI::DBIConnection}}

@@ -16,15 +16,13 @@
 #'     (`R/duckdb.R`).
 #'     This is what a real back end does: it binds a native database library.
 #'     Without the bit64 package, duckdb returns BIGINT values as doubles,
-#'     which then count as DOUBLE, and `bigint` has no effect on them.
+#'     which then count as DOUBLE, so only the default `bigint = "numeric"`
+#'     works; other values of `bigint` are an error.
 #'   - `"kazam"` uses the home-grown Kazam client and server written in R
 #'     (`R/kazam-client.R` and `R/kazam-server.R`).
 #'     It supports only the SQL that the DBItest suite needs,
 #'     and stores BIGINT values as doubles, exact only up to 2^53.
 #'     It is kept to show how a client talks to a server.
-#'
-#'   With either engine, `dbname` names a database in memory,
-#'   shared by the connections of the R process that use the same name and engine.
 #' @usage NULL
 dbConnect_KazamDriver <- function(
     drv, dbname = ":memory:", ...,
@@ -50,7 +48,7 @@ dbConnect_KazamDriver <- function(
       call. = FALSE
     )
   }
-  if (bigint == "integer64" && !requireNamespace("bit64", quietly = TRUE)) {
+  if (bigint == "integer64" && !glue_has_bit64()) {
     stop("`bigint = \"integer64\"` needs the bit64 package.", call. = FALSE)
   }
   engine_choices <- eval(formals()$engine)
@@ -67,6 +65,15 @@ dbConnect_KazamDriver <- function(
       "`engine` must be one of ",
       paste0('"', engine_choices, '"', collapse = ", "),
       ".",
+      call. = FALSE
+    )
+  }
+  # Without bit64, duckdb returns BIGINT as doubles, see duckdb_client_bigint():
+  # the glue could not tell them from DOUBLE values and convert them as asked.
+  if (engine == "duckdb" && bigint != "numeric" && !glue_has_bit64()) {
+    stop(
+      "`bigint = \"", bigint, "\"` with `engine = \"duckdb\"` needs the bit64 package: ",
+      "install it, or use `engine = \"kazam\"`.",
       call. = FALSE
     )
   }

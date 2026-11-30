@@ -1184,3 +1184,22 @@ test_that("glue_fetch_arrow_chunk() on duckdb keeps the schema of an all-NULL ch
   expect_identical(formats(chunk), c(a = "i", b = "z"))
   DBI::dbClearResult(res)
 })
+
+test_that("dbConnect() refuses a non-default bigint on duckdb without bit64", {
+  local_mocked_bindings(glue_has_bit64 = function() FALSE)
+  for (bigint in c("integer", "character")) {
+    expect_error(
+      DBI::dbConnect(Kazam(), bigint = bigint),
+      "needs the bit64 package: install it, or use `engine = \"kazam\"`"
+    )
+  }
+  expect_error(
+    DBI::dbConnect(Kazam(), bigint = "integer64"),
+    "needs the bit64 package"
+  )
+  # The default bigint, and the Kazam engine, do not need bit64.
+  expect_no_error(DBI::dbDisconnect(DBI::dbConnect(Kazam())))
+  expect_no_error(
+    DBI::dbDisconnect(DBI::dbConnect(Kazam(), engine = "kazam", bigint = "character"))
+  )
+})
