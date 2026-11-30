@@ -2048,10 +2048,9 @@ test_that("dbBindArrow() and dbBind() keep 64-bit integers exact on duckdb", {
 test_that("dbBindArrow() binds a time as text on duckdb, as dbBind() does", {
   skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
-  skip_if_not_installed("hms")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
-  times <- hms::as_hms(c(3661.5, NA))
+  times <- as.difftime(c(3661.5, NA), units = "secs")
   params <- structure(data.frame(times), names = "")
   stream <- function() nanoarrow::as_nanoarrow_array_stream(params)
   # Where nothing asks for a TIME, the value stays text,
