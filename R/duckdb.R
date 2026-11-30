@@ -450,6 +450,16 @@ duckdb_client_has_completed <- function(stmt) {
   stmt$completed
 }
 
+# Like kazam_client_row_count(), reports how many rows have been fetched so far:
+# duckdb_client_fetch() adds each fetch's rows to the count,
+# which starts at zero, also for statements that return no rows.
+duckdb_client_row_count <- function(stmt) {
+  if (is.null(stmt$result)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  stmt$row_count
+}
+
 # Like kazam_client_statement_is_open(), tells whether a statement handle
 # can still be used: it has not been finalized, and its connection is open.
 # duckdb invalidates its results when the connection closes, so checking the

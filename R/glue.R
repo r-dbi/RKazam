@@ -630,12 +630,11 @@ glue_has_completed <- function(res) {
 # which the client handle keeps track of.
 # A cleared result has no handle any more, so this fails, as the DBI spec asks.
 glue_row_count <- function(res) {
-  glue_skip_if_duckdb(res@connection@state, "dbGetRowCount()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
   }
-  kazam_client_row_count(stmt)
+  glue_call(res@connection@state, "row_count", stmt)
 }
 
 # The number of rows that executing the result's statement changed,
