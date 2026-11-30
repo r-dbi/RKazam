@@ -233,6 +233,7 @@ glue_skip_if_duckdb(conn@state, "dbListTables()")
 
 which skips the test with "Not yet converted to duckdb: dbListTables()" for a duckdb connection
 and does nothing for a Kazam connection.
+Outside of tests, where a skip would escape `try()`, it is an ordinary error instead.
 Converting a method replaces its client calls with `glue_call()`,
 adds the `duckdb_client_*()` verbs it needs,
 removes its skip, and removes the entries in the duckdb context's `default_skip` that now pass.
