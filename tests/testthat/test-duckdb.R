@@ -947,17 +947,18 @@ test_that("duckdb_client_tables() lists the tables and views that bare names fin
   DBI::dbExecute(con$connection, "CREATE TABLE s.b (a INTEGER)")
   DBI::dbExecute(con$connection, "ATTACH ':memory:' AS other")
   DBI::dbExecute(con$connection, "CREATE TABLE other.o (a INTEGER)")
-  # Sorted like the Kazam server's ls(), regardless of case.
+  # Temporary objects first, each scope sorted by sort() like the Kazam
+  # server's ls(), whose order depends on the locale (R CMD check uses C).
   expect_identical(
     duckdb_client_tables(con),
-    c("t", "tv", "b", "My Table", "v")
+    c("t", "tv", sort(c("b", "My Table", "v")))
   )
 
   # A temporary table hides the table of the same name.
   DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE B (a INTEGER)")
   expect_identical(
     duckdb_client_tables(con),
-    c("B", "t", "tv", "My Table", "v")
+    c(sort(c("B", "t", "tv")), sort(c("My Table", "v")))
   )
 
   duckdb_client_disconnect(con)
@@ -966,18 +967,20 @@ test_that("duckdb_client_tables() lists the tables and views that bare names fin
 
 test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
   skip_if_not_installed("duckdb")
+  tables <- list()
   for (engine in c("kazam", "duckdb")) {
     con <- DBI::dbConnect(Kazam(), engine = engine)
     expect_identical(DBI::dbListTables(con), character())
     DBI::dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
     DBI::dbExecute(con, "CREATE TABLE b (a INTEGER)")
     DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
-    # The same order for both engines: temporary tables first,
-    # then sorted regardless of case.
-    expect_identical(DBI::dbListTables(con), c("t", "b", "My Table"))
+    tables[[engine]] <- DBI::dbListTables(con)
+    expect_identical(tables[[engine]], c("t", sort(c("b", "My Table"))))
     DBI::dbDisconnect(con)
     expect_error(DBI::dbListTables(con), "closed")
   }
+  # The same order for both engines, whatever the locale.
+  expect_identical(tables$duckdb, tables$kazam)
 })
 
 test_that("duckdb_client_table_exists() finds temporary and own tables", {
