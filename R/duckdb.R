@@ -375,20 +375,27 @@ duckdb_client_param_value <- function(type, value) {
 # Seconds since midnight as text that duckdb casts to TIME, such as "12:34:56"
 # or "12:34:56.5", written as DBI's dbQuoteLiteral() writes a single time:
 # without trailing zeros, the sign in front of the hours ("-00:00:01"),
-# and hours beyond 23 as they are ("25:00:00"), which duckdb refuses as a TIME.
+# and hours beyond 23 as they are ("25:00:00").
+# duckdb accepts up to "24:00:00" as a TIME and refuses longer times,
+# as it refuses all negative ones.
+# An infinite time has no such text and is an error.
 # The seconds are rounded to microseconds, the precision of duckdb's TIME,
 # so 4e-07 seconds become "00:00:00" (DBI writes "00:00:00.000000"),
 # while the Kazam engine keeps such a value as it is.
 duckdb_client_time_text <- function(seconds) {
   # Rounded first, so that 59.9999999 seconds become a minute, not "60".
+  if (any(is.infinite(seconds))) {
+    stop("A time must be finite to be bound.", call. = FALSE)
+  }
   seconds <- round(seconds, 6)
   sign <- ifelse(seconds < 0, "-", "")
   seconds <- abs(seconds)
   fraction <- sub("\\.$", "", sub("0+$", "", sprintf("%09.6f", seconds %% 60)))
   text <- sprintf(
-    "%s%02d:%02d:%s",
+    "%s%02.0f:%02d:%s",
     sign,
-    as.integer(seconds %/% 3600),
+    # A double: the hours of a long time do not fit into an integer.
+    seconds %/% 3600,
     as.integer(seconds %% 3600 %/% 60),
     fraction
   )

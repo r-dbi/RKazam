@@ -790,7 +790,7 @@ test_that("duckdb_client_param_value() turns server storage into R classes", {
     c("12:34:56.5", "00:01:00", "00:00:01.25", "00:01:00", NA)
   )
   # Signs and hours beyond 23 too, without the quotes.
-  for (seconds in c(-1, -3601.5, 90000)) {
+  for (seconds in c(-1, -3601.5, 90000, 1e15)) {
     literal <- DBI::dbQuoteLiteral(
       DBI::ANSI(),
       as.difftime(seconds, units = "secs")
@@ -800,6 +800,10 @@ test_that("duckdb_client_param_value() turns server storage into R classes", {
       gsub("'", "", literal@.Data)
     )
   }
+  expect_error(
+    duckdb_client_param_value("TIME", c(1, Inf)),
+    "must be finite"
+  )
   expect_identical(duckdb_client_param_value("VARCHAR", "x"), "x")
   skip_if_not_installed("bit64")
   expect_identical(
