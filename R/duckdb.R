@@ -1,0 +1,77 @@
+# The duckdb client.
+#
+# This file offers the same API as the Kazam client in R/kazam-client.R,
+# with the same verbs, arguments, and return values,
+# but works by wrapping the duckdb package instead of talking to the Kazam server.
+# The glue in R/glue.R calls these functions for connections opened with
+# `dbConnect(Kazam(), engine = "duckdb")`, see glue_call().
+# duckdb plays the part of the native library that a real back end wraps:
+# its DBI methods are used here as that library's C API would be.
+# All functions are prefixed with duckdb_client_.
+# The verbs are converted one DBI method at a time:
+# glue functions that still call the Kazam client skip for duckdb connections.
+
+# Connections ------------------------------------------------------------------
+
+# The named databases that this R process has opened, keyed by name.
+# Like the Kazam server's registry, a named database lives in memory
+# for the lifetime of the process and is shared by all connections to it.
+# duckdb shuts an in-memory database down when its last connection closes,
+# so the registry keeps one connection of its own open to each named database.
+duckdb_client_databases <- new.env(parent = emptyenv())
+
+# Like kazam_client_connect(), connecting returns a handle that later calls
+# pass back to the client: an environment, so that closing it later
+# is seen by everyone who holds it.
+# ":memory:" gives a private database, a fresh in-memory duckdb instance
+# that is gone when the connection closes;
+# any other name connects to the shared database of that name.
+duckdb_client_connect <- function(dbname) {
+  private <- identical(dbname, ":memory:")
+  if (private) {
+    driver <- duckdb_client_driver()
+  } else {
+    database <- get0(dbname, envir = duckdb_client_databases, inherits = FALSE)
+    if (is.null(database)) {
+      driver <- duckdb_client_driver()
+      database <- list(driver = driver, keeper = DBI::dbConnect(driver))
+      assign(dbname, database, envir = duckdb_client_databases)
+    }
+    driver <- database$driver
+  }
+
+  con <- new.env(parent = emptyenv())
+  con$dbname <- dbname
+  con$private <- private
+  con$connection <- DBI::dbConnect(driver)
+  class(con) <- "duckdb_client_connection"
+  con
+}
+
+# A new in-memory duckdb instance.
+# `shared_home = FALSE` keeps duckdb from storing extensions and secrets
+# in the user's home directory, which a test run must not touch.
+duckdb_client_driver <- function() {
+  duckdb::duckdb(shared_home = FALSE)
+}
+
+# Like kazam_client_is_open(), tells whether a connection handle can be used.
+# duckdb knows whether its connection is still alive: it is not after closing,
+# nor in a handle that is saved to a file and restored,
+# whose pointer to the native connection is lost on the way.
+duckdb_client_is_open <- function(con) {
+  !is.null(con$connection) && DBI::dbIsValid(con$connection)
+}
+
+# Like kazam_client_disconnect(), closes the connection.
+# A private database is shut down with it: recent versions of duckdb
+# do that by themselves with the last connection, older ones need to be asked.
+# A named database stays open, see duckdb_client_databases.
+# A handle that is not open, such as a restored copy, has nothing to close.
+duckdb_client_disconnect <- function(con) {
+  if (duckdb_client_is_open(con)) {
+    DBI::dbDisconnect(con$connection, shutdown = con$private)
+  }
+  con$connection <- NULL
+  invisible(con)
+}
