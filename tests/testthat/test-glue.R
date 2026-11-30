@@ -717,3 +717,20 @@ test_that("dbFetchArrowChunk() returns the next chunk as an Arrow array", {
   DBI::dbClearResult(res)
   expect_error(DBI::dbFetchArrowChunk(res), "cleared")
 })
+
+test_that("dbIsValid() on an Arrow result is TRUE until it is cleared", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_true(DBI::dbIsValid(res))
+  DBI::dbClearResult(res)
+  expect_false(DBI::dbIsValid(res))
+
+  # A result closed by the next query is no longer valid either.
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_warning(res2 <- DBI::dbSendQueryArrow(con, "SELECT 2 AS a"), "previous")
+  expect_false(DBI::dbIsValid(res))
+  expect_true(DBI::dbIsValid(res2))
+  DBI::dbClearResult(res2)
+})
