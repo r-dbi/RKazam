@@ -681,12 +681,11 @@ glue_result_info <- function(res) {
 # see glue_column() and the table below.
 # Like dbFetch(), this needs a result that has not been cleared.
 glue_column_info <- function(res) {
-  glue_skip_if_duckdb(res@connection@state, "dbColumnInfo()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
   }
-  columns <- kazam_client_columns(stmt)
+  columns <- glue_call(res@connection@state, "columns", stmt)
   bigint <- res@connection@state$bigint
   types <- vapply(
     columns$types,
