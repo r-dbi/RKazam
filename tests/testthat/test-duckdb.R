@@ -897,7 +897,7 @@ test_that("dbBind() on a duckdb connection binds times wherever a TIME is expect
   expect_true(rows$a)
 })
 
-test_that("duckdb_client_tables() lists temporary and own tables only", {
+test_that("duckdb_client_tables() lists the tables and views that bare names find", {
   skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
@@ -906,15 +906,27 @@ test_that("duckdb_client_tables() lists temporary and own tables only", {
   DBI::dbExecute(con$connection, "CREATE TABLE \"My Table\" (a INTEGER)")
   DBI::dbExecute(con$connection, "CREATE TABLE b (a INTEGER)")
   DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE t (a INTEGER)")
-  # Neither views nor the tables of other attached databases are listed.
+  # Views are listed, temporary ones with the temporary tables.
   DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT 1 AS a")
+  DBI::dbExecute(con$connection, "CREATE TEMPORARY VIEW tv AS SELECT 1 AS a")
+  # Neither the tables of other schemas nor of other attached databases are.
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.y (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.b (a INTEGER)")
   DBI::dbExecute(con$connection, "ATTACH ':memory:' AS other")
   DBI::dbExecute(con$connection, "CREATE TABLE other.o (a INTEGER)")
-  expect_identical(duckdb_client_tables(con), c("t", "My Table", "b"))
+  # Sorted like the Kazam server's ls(), regardless of case.
+  expect_identical(
+    duckdb_client_tables(con),
+    c("t", "tv", "b", "My Table", "v")
+  )
 
   # A temporary table hides the table of the same name.
   DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE B (a INTEGER)")
-  expect_identical(duckdb_client_tables(con), c("B", "t", "My Table"))
+  expect_identical(
+    duckdb_client_tables(con),
+    c("B", "t", "tv", "My Table", "v")
+  )
 
   duckdb_client_disconnect(con)
   expect_error(duckdb_client_tables(con), "closed")
@@ -926,8 +938,11 @@ test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
     con <- DBI::dbConnect(Kazam(), engine = engine)
     expect_identical(DBI::dbListTables(con), character())
     DBI::dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TABLE b (a INTEGER)")
     DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
-    expect_setequal(DBI::dbListTables(con), c("My Table", "t"))
+    # The same order for both engines: temporary tables first,
+    # then sorted regardless of case.
+    expect_identical(DBI::dbListTables(con), c("t", "b", "My Table"))
     DBI::dbDisconnect(con)
     expect_error(DBI::dbListTables(con), "closed")
   }

@@ -160,22 +160,37 @@ duckdb_client_types <- function() {
 
 # Like kazam_client_tables(), the names of the tables that the connection sees,
 # its temporary tables first, with their names as duckdb stores them.
-# duckdb's catalog function duckdb_tables() also lists the tables of other
-# attached databases and duckdb's internal ones, which the Kazam client
-# does not know: only temporary tables and those of the connection's own
-# database are kept.
-# Views are not tables, as for the Kazam server, which has none.
+# duckdb's catalog functions duckdb_tables() and duckdb_views() also list
+# duckdb's internal objects, those of other attached databases,
+# and those of other schemas, which a bare name does not find:
+# only temporary objects (which live in the schema "main" of the database
+# "temp") and those of the connection's current database and schema are kept.
+# The Kazam server has no views, but duckdb lists them,
+# as the DBI specification of dbListTables() requires.
 duckdb_client_tables <- function(con) {
   if (!duckdb_client_is_open(con)) {
     stop("The connection is closed.", call. = FALSE)
   }
-  sql <- paste(
-    "SELECT table_name FROM duckdb_tables()",
-    "WHERE NOT internal AND (temporary OR database_name = current_database())",
-    "ORDER BY NOT temporary, table_name"
+  visible <- paste(
+    "WHERE NOT internal AND (",
+    "(temporary AND schema_name = 'main') OR",
+    "(database_name = current_database() AND schema_name = current_schema())",
+    ")"
   )
-  tables <- duckdb_client_rethrow(DBI::dbGetQuery(con$connection, sql))
-  names <- tables$table_name
+  sql <- paste(
+    "SELECT table_name AS name, temporary FROM duckdb_tables()",
+    visible,
+    "UNION ALL",
+    "SELECT view_name AS name, temporary FROM duckdb_views()",
+    visible
+  )
+  objects <- duckdb_client_rethrow(DBI::dbGetQuery(con$connection, sql))
+  # Sorted per scope in R, as the Kazam server's ls() sorts its tables,
+  # so that both engines list the same tables in the same order.
+  names <- c(
+    sort(objects$name[objects$temporary]),
+    sort(objects$name[!objects$temporary])
+  )
   # A temporary table hides a table of the same name (regardless of case),
   # as in the Kazam server: the name finds the temporary one.
   names[!duplicated(tolower(names))]
