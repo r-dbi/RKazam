@@ -355,7 +355,29 @@ glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
 }
 
 # Fetches all remaining rows of a result as an Arrow array stream
-# (nanoarrow), for dbFetchArrow().
+# (nanoarrow), for dbFetchArrow(): a stream of one array,
+# see glue_arrow_array().
+glue_fetch_arrow <- function(res) {
+  array <- glue_arrow_array(res, -1)
+  nanoarrow::basic_array_stream(list(array), validate = FALSE)
+}
+
+# Fetches the next chunk of rows of a result as one Arrow array (nanoarrow),
+# for dbFetchArrowChunk().
+# DBI leaves the size of a chunk to the implementation:
+# Kazam asks the client for up to `n` rows, as a client library
+# fetches a batch of rows per round trip.
+# Once all rows have been fetched, the chunk has zero rows,
+# but still the columns and types of the result.
+glue_fetch_arrow_chunk <- function(res, n = glue_arrow_chunk_size) {
+  glue_arrow_array(res, n)
+}
+
+# The number of rows in a chunk of dbFetchArrowChunk().
+glue_arrow_chunk_size <- 1000L
+
+# Fetches the next `n` rows of a result (all with `n = -1`)
+# as an Arrow struct array with one child per column.
 # The client has only one way to fetch rows, so the glue fetches a data frame
 # and lets nanoarrow convert it, as DBI's default methods for Arrow do:
 # logical becomes bool, Date date32, hms time32, POSIXct a timestamp with its
@@ -364,17 +386,18 @@ glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
 # whatever the `bigint` argument of dbConnect() says.
 # The doubles of the server are converted to it directly,
 # so this does not need the bit64 package.
-glue_fetch_arrow <- function(res) {
+# The schema depends only on the column types, not on the rows,
+# so every chunk of a result has the same one, even an empty chunk.
+glue_arrow_array <- function(res, n) {
   glue_require_nanoarrow()
-  data <- glue_fetch(res, -1, bigint = "numeric")
+  data <- glue_fetch(res, n, bigint = "numeric")
   types <- kazam_client_columns(res@state$statement)$types
   fields <- lapply(data, nanoarrow::infer_nanoarrow_schema)
   fields[types == "BIGINT"] <- list(nanoarrow::na_int64())
-  array <- nanoarrow::as_nanoarrow_array(
+  nanoarrow::as_nanoarrow_array(
     data,
     schema = nanoarrow::na_struct(fields)
   )
-  nanoarrow::basic_array_stream(list(array), validate = FALSE)
 }
 
 # nanoarrow is only suggested: only users of the Arrow methods need it.
