@@ -1190,3 +1190,102 @@ test_that("dbRemoveTable() on a duckdb connection matches the Kazam engine", {
   # The same order for both engines, whatever the locale.
   expect_identical(tables$duckdb, tables$kazam)
 })
+
+test_that("duckdb_client_table_columns() describes the table that the name finds", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(
+    con$connection,
+    "CREATE TABLE \"My Table\" (b INTEGER, \"A b\" VARCHAR, i INTERVAL)"
+  )
+  DBI::dbExecute(
+    con$connection,
+    "INSERT INTO \"My Table\" VALUES (1, 'x', NULL)"
+  )
+  DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT 1 AS q, 'a' AS p")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.st (y INTEGER, x INTEGER)")
+
+  # The table's column order, with duckdb's type names,
+  # also for types that the client cannot fetch.
+  expect_identical(
+    duckdb_client_table_columns(con, "My Table"),
+    list(
+      names = c("b", "A b", "i"),
+      types = c("INTEGER", "VARCHAR", "INTERVAL")
+    )
+  )
+  # Names are matched regardless of case; views are described like tables.
+  expect_identical(
+    duckdb_client_table_columns(con, "my table")$names,
+    c("b", "A b", "i")
+  )
+  expect_identical(duckdb_client_table_columns(con, "V")$names, c("q", "p"))
+
+  # A temporary table hides the table of the same name, regardless of case,
+  # as in duckdb_client_tables() and in the Kazam server.
+  DBI::dbExecute(
+    con$connection,
+    "CREATE TEMPORARY TABLE \"MY TABLE\" (z INTEGER)"
+  )
+  expect_identical(duckdb_client_table_columns(con, "My Table")$names, "z")
+
+  # Tables of schemas off the search path are not found by a bare name,
+  # as duckdb_client_table_exists() agrees.
+  expect_false(duckdb_client_table_exists(con, "st"))
+  expect_error(duckdb_client_table_columns(con, "st"), "does not exist")
+  DBI::dbExecute(con$connection, "SET search_path = 's,main'")
+  expect_true(duckdb_client_table_exists(con, "st"))
+  expect_identical(duckdb_client_table_columns(con, "ST")$names, c("y", "x"))
+  DBI::dbExecute(con$connection, "RESET search_path")
+
+  # Names are plain names: quotes or dots are part of the name.
+  expect_error(duckdb_client_table_columns(con, "s.st"), "does not exist")
+  expect_error(duckdb_client_table_columns(con, "missing"), "does not exist")
+  expect_error(duckdb_client_table_columns(con, NA_character_), "single string")
+  expect_error(duckdb_client_table_columns(con, c("a", "b")), "single string")
+
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_table_columns(con, "v"), "closed")
+})
+
+test_that("dbListFields() on a duckdb connection matches the Kazam engine", {
+  skip_if_not_installed("duckdb")
+  # Every connection is closed at the end, also if an expectation fails.
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    },
+    add = TRUE
+  )
+  fields <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    cons[[engine]] <- con
+    DBI::dbExecute(
+      con,
+      "CREATE TABLE \"My Table\" (b INTEGER, \"A b\" VARCHAR)"
+    )
+    DBI::dbExecute(con, "CREATE TABLE t (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (c INTEGER, a INTEGER)")
+    fields[[engine]] <- list(
+      DBI::dbListFields(con, "My Table"),
+      DBI::dbListFields(con, DBI::dbQuoteIdentifier(con, "My Table")),
+      DBI::dbListFields(con, DBI::Id(table = "MY TABLE")),
+      DBI::dbListFields(con, "T")
+    )
+    # The table's column order, not sorted; the temporary table first.
+    expect_identical(
+      fields[[engine]],
+      list(c("b", "A b"), c("b", "A b"), c("b", "A b"), c("c", "a"))
+    )
+    expect_error(DBI::dbListFields(con, "missing"))
+    expect_error(DBI::dbListFields(con, c("a", "b")), "single")
+    expect_error(DBI::dbListFields(con, ""), "must not be empty")
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbListFields(con, "t"), "closed")
+  }
+  expect_identical(fields$duckdb, fields$kazam)
+})

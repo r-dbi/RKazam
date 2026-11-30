@@ -224,6 +224,29 @@ duckdb_client_table_exists <- function(con, name) {
   tolower(name) %in% tolower(duckdb_client_tables(con))
 }
 
+# Like kazam_client_table_columns(), describes the columns of a table
+# without reading its rows: list(names, types), in the table's order,
+# with the names as duckdb stores them.
+# duckdb's DESCRIBE is its catalog query for one table: it resolves a bare name
+# as duckdb_client_tables() and duckdb_client_drop_table() assume,
+# regardless of case, a temporary table first, then the schemas on
+# the search path, so the columns are those of the table that statements
+# reach by that name. Views are described like tables.
+# The types are duckdb's own type names (e.g. "INTEGER", "INTERVAL"),
+# as the database names them, like the Kazam client's.
+# A missing table is duckdb's error ("Table with name x does not exist!").
+duckdb_client_table_columns <- function(con, name) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  if (!is.character(name) || length(name) != 1L || is.na(name)) {
+    stop("A table name must be a single string.", call. = FALSE)
+  }
+  sql <- paste("DESCRIBE", DBI::dbQuoteIdentifier(con$connection, name))
+  columns <- duckdb_client_rethrow(DBI::dbGetQuery(con$connection, sql))
+  list(names = columns$column_name, types = columns$column_type)
+}
+
 # Like kazam_client_drop_table(), removes a table with a DROP statement,
 # written in duckdb's SQL.
 # duckdb resolves a bare name as duckdb_client_tables() and
