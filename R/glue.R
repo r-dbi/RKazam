@@ -522,7 +522,11 @@ glue_arrow_chunk_size <- 1000L
 # The schemas of the two engines match only where duckdb's column types
 # map to the same Kazam types: a typeless NULL is an INTEGER on duckdb
 # (an int32 column of NAs) but a BOOLEAN on Kazam,
-# and duckdb's UBIGINT looks like a BIGINT to the duckdb client.
+# and duckdb's UBIGINT looks like a BIGINT to the duckdb client:
+# its values above 2^63 - 1 silently wrap around to negative numbers,
+# e.g. 18446744073709551615 becomes -1, here as in dbFetch().
+# This is the limitation accepted in #181: duckdb's R metadata and rows
+# do not tell a UBIGINT from a BIGINT.
 glue_arrow_array <- function(res, n) {
   glue_require_nanoarrow()
   data <- glue_fetch(res, n, bigint = "arrow")
