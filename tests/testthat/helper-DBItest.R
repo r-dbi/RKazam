@@ -89,7 +89,9 @@ make_duckdb_context <- function() {
       "append_roundtrip_64_bit_character",
       # nanoarrow keeps timestamps in microseconds as 64-bit integers:
       # converting those after the year 2255 to POSIXct (a double) warns
-      # about a possible loss of precision, as for the Kazam context
+      # about a possible loss of precision, both in DBI's default
+      # dbAppendTableArrow() and when the table is read back,
+      # as for the Kazam context
       "arrow_write_table_arrow_roundtrip_timestamp_extended",
       "arrow_append_table_arrow_roundtrip_timestamp_extended",
       NULL

@@ -1854,7 +1854,7 @@ test_that("dbFetchArrow() keeps duckdb's 64-bit integers exact", {
   )
 })
 
-test_that("dbFetchArrow() on duckdb returns the Arrow schema for zero rows and statements", {
+test_that("dbFetchArrow() on duckdb returns the Arrow schema for zero rows", {
   skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
@@ -1937,4 +1937,26 @@ test_that("dbFetchArrowChunk() cuts the same chunks for both engines", {
   )
   expect_identical(unique(all_formats), c("i", "u"))
   expect_identical(seen$duckdb, seen$kazam)
+})
+
+test_that("dbFetchArrow() of a statement returns no columns for both engines", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("nanoarrow")
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    on.exit(DBI::dbDisconnect(con))
+    res <- DBI::dbSendQueryArrow(con, "CREATE TABLE t (a INTEGER)")
+    # As for dbFetch(), fetching from a statement warns.
+    expect_warning(stream <- DBI::dbFetchArrow(res), "statement")
+    schema <- nanoarrow::infer_nanoarrow_schema(stream)
+    expect_identical(schema$format, "+s")
+    expect_length(schema$children, 0)
+    expect_identical(dim(as.data.frame(stream)), c(0L, 0L))
+    expect_true(DBI::dbHasCompleted(res))
+    expect_identical(DBI::dbGetRowCount(res), 0L)
+    DBI::dbClearResult(res)
+    expect_true(DBI::dbExistsTable(con, "t"))
+    DBI::dbDisconnect(con)
+    on.exit()
+  }
 })
