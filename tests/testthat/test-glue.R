@@ -814,3 +814,67 @@ test_that("dbBindArrow() on an Arrow result binds an Arrow stream", {
   stream <- nanoarrow::as_nanoarrow_array_stream(params)
   expect_error(DBI::dbBindArrow(res, stream), "cleared")
 })
+test_that("dbBindArrow() binds all batches of a stream, or none", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a")
+  batch <- function(x) {
+    nanoarrow::as_nanoarrow_array(structure(data.frame(x), names = ""))
+  }
+  stream <- nanoarrow::basic_array_stream(list(batch(1:2), batch(3L)))
+  DBI::dbBindArrow(res, stream)
+  expect_identical(as.data.frame(DBI::dbFetchArrow(res)), data.frame(a = 1:3))
+  DBI::dbBindArrow(res, nanoarrow::basic_array_stream(list(batch(integer()))))
+  expect_identical(
+    as.data.frame(DBI::dbFetchArrow(res)),
+    data.frame(a = integer())
+  )
+  DBI::dbClearResult(res)
+})
+
+test_that("dbBindArrow() binds dates, timestamps, and blobs with NA", {
+  skip_if_not_installed("nanoarrow")
+  skip_if_not_installed("blob")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? AS d, ? AS ts, ? AS b")
+  values <- data.frame(
+    d = as.Date(c("2020-01-01", NA)),
+    ts = as.POSIXct(c("2020-01-01 12:34:56", NA), tz = "UTC"),
+    b = blob::blob(as.raw(1:3), NULL)
+  )
+  params <- structure(values, names = c("", "", ""))
+  stream <- nanoarrow::as_nanoarrow_array_stream(params)
+  DBI::dbBindArrow(res, stream)
+  out <- as.data.frame(DBI::dbFetchArrow(res))
+  expect_identical(out$d, values$d)
+  expect_identical(as.numeric(out$ts), as.numeric(values$ts))
+  expect_identical(as.list(out$b), list(as.raw(1:3), NULL))
+  DBI::dbClearResult(res)
+})
+
+test_that("dbBindArrow() binds 64-bit integers as BIGINT", {
+  skip_if_not_installed("nanoarrow")
+  skip_if_not_installed("bit64")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a")
+  params <- structure(data.frame(bit64::as.integer64(c(1, NA))), names = "")
+  DBI::dbBindArrow(res, nanoarrow::as_nanoarrow_array_stream(params))
+  out <- DBI::dbFetchArrow(res)
+  expect_identical(
+    nanoarrow::infer_nanoarrow_schema(out)$children$a$format,
+    "l"
+  )
+  expect_identical(as.data.frame(out)$a, c(1, NA))
+  big <- structure(
+    data.frame(bit64::as.integer64("9007199254740993")),
+    names = ""
+  )
+  expect_warning(
+    DBI::dbBindArrow(res, nanoarrow::as_nanoarrow_array_stream(big)),
+    "beyond 2\\^53"
+  )
+  DBI::dbClearResult(res)
+})

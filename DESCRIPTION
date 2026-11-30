@@ -19,6 +19,7 @@ Imports:
     testthat
 Suggests: 
     bit64,
+    blob,
     covr,
     DBItest (>= 1.8.2),
     knitr,
