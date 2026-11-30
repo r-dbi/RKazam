@@ -230,20 +230,22 @@ The duckdb client uses DBI on `duckdb::duckdb()` as the native library that it w
 Like a Kazam database, a named duckdb database is shared by all connections of the process and lives in memory as long as the process,
 while `":memory:"` gives each connection a private database.
 
-The glue moves to duckdb one DBI method per step, with the same stub-and-skip method as the first phase.
-A glue function whose verbs have not been converted yet starts with
+The glue moved to duckdb one DBI method per step, with the same stub-and-skip method as the first phase.
+A glue function whose verbs had not been converted yet started with
 
 ```r
 glue_skip_if_duckdb(conn@state, "dbListTables()")
 ```
 
-which skips the test with "Not yet converted to duckdb: dbListTables()" for a duckdb connection
-and does nothing for a Kazam connection.
-Outside of tests, where a skip would escape `try()`, it is an ordinary error instead.
-Converting a method replaces its client calls with `glue_call()`,
-adds the `duckdb_client_*()` verbs it needs,
-removes its skip, and removes the entries in the duckdb context's `default_skip` that now pass.
-The DBItest run for the duckdb engine thus starts with mostly skips and ends with the same tests as the Kazam run, or more.
+which skipped the test with "Not yet converted to duckdb: dbListTables()" for a duckdb connection
+and did nothing for a Kazam connection.
+Outside of tests, where a skip would escape `try()`, it was an ordinary error instead.
+Converting a method replaced its client calls with `glue_call()`,
+added the `duckdb_client_*()` verbs it needed,
+removed its skip, and removed the entries in the duckdb context's `default_skip` that then passed.
+The DBItest run for the duckdb engine thus started with mostly skips.
+Since `dbBindArrow()`, the last method, was converted, no glue function skips,
+`glue_skip_if_duckdb()` is gone, and the duckdb run covers the same tests as the Kazam run.
 `dbConnect()`, `dbIsValid()`, and `dbDisconnect()` for connections are converted together in the first step,
 because DBItest disconnects its shared connection outside of any test, where a skip would abort the whole run.
 A test that skips between sending a query and clearing its result leaves that result open on the shared connection:
@@ -492,3 +494,6 @@ so such tests get TODO entries too until both are converted.
 61. [#200](https://github.com/r-dbi/RKazam/pull/200):
    convert `dbFetchArrowChunk()`: `glue_fetch_arrow_chunk()` only drops its skip, because `glue_arrow_array()` already works for both engines; both cut the same chunks of up to 1000 rows, with the same schema in every chunk, also in the empty chunk after the last row.
    Removed the skip arg for `arrow_send_query_schema_stable`.
+62. [#201](https://github.com/r-dbi/RKazam/pull/201):
+   convert `dbBindArrow()`: `glue_bind_arrow()` drops the last skip of the glue and binds the converted stream through `glue_bind()`, the same path as `dbBind()`, so times are bound as text on duckdb as there; an integer64 now reaches the duckdb client unchanged, so 64-bit integers stay exact, while the Kazam client converts it to the double its server stores.
+   `glue_skip_if_duckdb()` has no callers left and is removed; no skip args changed.
