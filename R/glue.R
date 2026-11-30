@@ -72,7 +72,7 @@ glue_call <- function(state, verb, ...) {
 
 # Opens a client connection to the database with the chosen engine
 # and keeps its handle in a new state environment for the KazamConnection object.
-glue_connect <- function(dbname, bigint = "numeric", engine = "kazam") {
+glue_connect <- function(dbname, bigint = "numeric", engine) {
   state <- glue_new_state()
   state$engine <- engine
   state$client <- glue_call(state, "connect", dbname)
@@ -385,24 +385,6 @@ glue_bind_statement <- function(state, stmt, params) {
   lengths <- vapply(params, length, integer(1))
   if (length(unique(lengths)) != 1) {
     stop("All elements of `params` must have the same length.", call. = FALSE)
-  }
-
-  # The Kazam server stores BIGINT as a double, exact only up to 2^53,
-  # see glue_bigint(): beyond that, the value it stores may differ from the one sent.
-  # This one warning covers dbBind() and dbBindArrow();
-  # the Kazam client converts integer64 to double without bit64's own warning.
-  # duckdb stores 64-bit integers, and the duckdb client binds integer64 exactly,
-  # see glue_param().
-  if (identical(state$engine, "kazam")) {
-    for (x in params) {
-      if (inherits(x, "integer64") && any(abs(x) >= 2^53, na.rm = TRUE)) {
-        warning(
-          "Values of 64-bit integers beyond 2^53 may be inexact.",
-          call. = FALSE
-        )
-        break
-      }
-    }
   }
 
   # Kazam has no type for factors: like dbAppendTable(), DBI asks

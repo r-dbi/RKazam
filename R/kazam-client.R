@@ -237,8 +237,22 @@ kazam_client_bind <- function(stmt, params) {
   }
   # The server stores BIGINT as a double; 64-bit integers from the bit64 package
   # are converted here, exactly up to 2^53.
-  # bit64 warns about the others, but the glue already warned once for them
-  # (glue_bind_statement()): a second warning for the same values would only be noise.
+  # The client warns once for all values beyond that,
+  # instead of bit64's warning for each value that it converts.
+  is_inexact <- vapply(
+    params,
+    function(param) {
+      inherits(param$value, "integer64") &&
+        any(abs(param$value) >= 2^53, na.rm = TRUE)
+    },
+    logical(1)
+  )
+  if (any(is_inexact)) {
+    warning(
+      "Values of 64-bit integers beyond 2^53 may be inexact.",
+      call. = FALSE
+    )
+  }
   params <- lapply(params, function(param) {
     if (inherits(param$value, "integer64")) {
       param$value <- suppressWarnings(as.double(param$value))
