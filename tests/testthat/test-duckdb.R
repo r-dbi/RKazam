@@ -93,3 +93,14 @@ test_that("duckdb_client_close_databases() also closes hidden names and survives
   expect_silent(duckdb_client_close_databases())
   expect_identical(ls(duckdb_client_databases, all.names = TRUE), character())
 })
+
+test_that("duckdb_client_types() lists duckdb's types, including Kazam's", {
+  skip_if_not_installed("duckdb")
+  types <- duckdb_client_types()
+  expect_type(types, "character")
+  expect_true(all(c("HUGEINT", "UUID", "INTERVAL") %in% types))
+  # The type names that the glue maps R classes to are all known to duckdb.
+  expect_true(all(kazam_client_types() %in% types))
+  # Asked once per process.
+  expect_identical(duckdb_client_cache$types, types)
+})

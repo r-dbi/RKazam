@@ -767,19 +767,20 @@ glue_finalize_result <- function(state) {
 # Data types ------------------------------------------------------------------
 
 # The SQL type of an R object for a connection.
-# The Kazam types do not depend on the connection,
-# so a Kazam connection answers like the driver does, see glue_data_type().
-# This touches no client handle, but the types belong to the engine:
-# a duckdb connection should answer with duckdb's types,
-# so this skips on purpose until it is converted like the other methods.
+# The mapping from R classes to type names does not depend on the engine:
+# its names are standard SQL that duckdb understands too.
+# Each engine's client checks them against its own catalog of types,
+# see glue_data_type().
+# No client handle is needed: a closed connection still knows its engine.
 glue_connection_data_type <- function(conn, obj) {
-  glue_skip_if_duckdb(conn@state, "dbDataType()")
-  glue_data_type(obj)
+  glue_data_type(obj, types = glue_call(conn@state, "types"))
 }
 
 # Maps an R object to the name of a Kazam SQL type.
 # The server defines the vocabulary of type names (see kazam_server_types),
 # the glue decides which R classes map onto which of these names.
+# `types` is the vocabulary to check against: the Kazam client's by default,
+# as for a driver, or that of a connection's engine.
 # This is the whole mapping:
 #
 # | R class                              | Kazam SQL type |
@@ -797,9 +798,9 @@ glue_connection_data_type <- function(conn, obj) {
 # Classes are checked before the base types they are built on:
 # a Date is a double, and a factor is an integer.
 # For a data frame, the result has one type per column.
-glue_data_type <- function(obj) {
+glue_data_type <- function(obj, types = kazam_client_types()) {
   if (is.data.frame(obj)) {
-    return(vapply(obj, glue_data_type, character(1)))
+    return(vapply(obj, glue_data_type, character(1), types = types))
   }
 
   # I() only marks an object to be used as is, it does not change its type.
@@ -842,6 +843,6 @@ glue_data_type <- function(obj) {
   }
 
   # Guard against the mapping drifting away from the server's vocabulary.
-  stopifnot(type %in% kazam_client_types())
+  stopifnot(type %in% types)
   type
 }
