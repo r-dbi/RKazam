@@ -200,7 +200,7 @@ duckdb_client_tables <- function(con) {
   # A temporary table or view hides a table of the same name
   # (regardless of case), as in the Kazam server: the name finds the temporary one.
   # Tables of the same name in several schemas on the search path
-  # are listed once, whichever of them the name finds.
+  # are listed once, under one of their spellings; any of them finds the table.
   names[!duplicated(tolower(names))]
 }
 
