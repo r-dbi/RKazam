@@ -39,7 +39,6 @@ test_that("a connection maps R types like the driver", {
 })
 
 test_that("a duckdb connection maps R types with duckdb's catalog", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   expect_identical(DBI::dbDataType(con, 1L), "INTEGER")
   expect_identical(
@@ -106,7 +105,6 @@ test_that("connection info reports the server version and the database name", {
 })
 
 test_that("connection info for the duckdb engine comes from duckdb", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), dbname = "test-info-duckdb", engine = "duckdb")
   info <- DBI::dbGetInfo(con)
   expect_identical(
@@ -158,7 +156,6 @@ test_that("only one result can be open per connection", {
 })
 
 test_that("the duckdb engine sends queries and statements through duckdb_client_*()", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   res <- DBI::dbSendQuery(con, "SELECT 1.5 AS a")
   expect_s3_class(res@state$statement, "duckdb_client_statement")
@@ -214,7 +211,6 @@ test_that("dbFetch() returns data frames of the types DBI asks for", {
 })
 
 test_that("the duckdb engine fetches through duckdb_client_fetch()", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   res <- DBI::dbSendQuery(
     con,
@@ -254,7 +250,6 @@ test_that("the duckdb engine fetches through duckdb_client_fetch()", {
 })
 
 test_that("the duckdb engine returns 64-bit integers exactly, as `bigint` asks", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("bit64")
   fetch_bigint <- function(bigint) {
     con <- DBI::dbConnect(Kazam(), engine = "duckdb", bigint = bigint)
@@ -1129,7 +1124,6 @@ test_that("dbConnect() chooses the engine, duckdb by default", {
 })
 
 test_that("the duckdb engine connects, validates, and disconnects through duckdb_client_*()", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   expect_identical(con@state$engine, "duckdb")
   expect_s3_class(con@state$client, "duckdb_client_connection")
@@ -1161,7 +1155,6 @@ test_that("glue_bigint() for Arrow keeps integer64 and limits doubles to int64",
 })
 
 test_that("glue_fetch_arrow_chunk() on duckdb keeps the schema of an all-NULL chunk", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
