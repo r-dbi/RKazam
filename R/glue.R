@@ -352,6 +352,8 @@ glue_bind_arrow <- function(res, params) {
 # as a batch, and the server executes the statement once per set.
 # The results of a query are stacked, and the rows affected by a statement add up,
 # as if binding and executing each set of values separately.
+# One execution per set is slow for many rows, e.g. about 6.5 s per 10000 rows
+# in dbWriteTable() or dbAppendTable(), with either engine (duckdb's own dbBind() too).
 # Kazam's placeholders, `?` and `$1`, are positional: values are matched
 # by their position, and names are an error, as they would match nothing.
 glue_bind_statement <- function(state, stmt, params) {
