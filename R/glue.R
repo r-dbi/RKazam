@@ -276,8 +276,7 @@ glue_commit <- function(conn) {
 
 # Rolls the transaction back; without one, the server's error reaches the caller.
 glue_rollback <- function(conn) {
-  glue_skip_if_duckdb(conn@state, "dbRollback()")
-  kazam_client_rollback(glue_client(conn))
+  glue_call(conn@state, "rollback", glue_client(conn))
   invisible(TRUE)
 }
 

@@ -1590,7 +1590,7 @@ test_that("duckdb_client_commit() ends the transaction and needs one", {
   DBI::dbExecute(con$connection, "INSERT INTO t VALUES (1)")
   expect_error(DBI::dbExecute(con$connection, "SELECT * FROM nope"))
   expect_error(duckdb_client_commit(con), "aborted")
-  DBI::dbExecute(con$connection, "ROLLBACK")
+  duckdb_client_rollback(con)
   expect_false(duckdb_client_in_transaction(con))
   expect_identical(
     DBI::dbGetQuery(con$connection, "SELECT a FROM t")$a,
@@ -1656,8 +1656,84 @@ test_that("dbCommit() refuses a transaction aborted by an error on duckdb", {
   # so dbCommit() and dbBegin() raise duckdb's error instead.
   expect_error(DBI::dbCommit(con), "aborted")
   expect_error(DBI::dbBegin(con), "aborted")
-  # dbRollback() is not converted yet, so the test ends the transaction itself.
-  DBI::dbExecute(con, "ROLLBACK")
+  # dbRollback() ends the aborted transaction.
+  DBI::dbRollback(con)
   expect_identical(DBI::dbReadTable(con, "t"), data.frame(a = 1L))
   expect_error(DBI::dbCommit(con), "No transaction is active.")
+})
+
+test_that("duckdb_client_rollback() discards the transaction and needs one", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
+  # Without a transaction, the error is the Kazam server's, not duckdb's.
+  expect_error(duckdb_client_rollback(con), "No transaction is active.")
+  duckdb_client_begin(con)
+  DBI::dbExecute(con$connection, "INSERT INTO t VALUES (1)")
+  expect_identical(duckdb_client_rollback(con), con)
+  expect_false(duckdb_client_in_transaction(con))
+  expect_identical(
+    DBI::dbGetQuery(con$connection, "SELECT a FROM t")$a,
+    integer()
+  )
+  expect_error(duckdb_client_rollback(con), "No transaction is active.")
+  # A transaction aborted by an error can still be rolled back,
+  # which leaves no transaction behind.
+  duckdb_client_begin(con)
+  DBI::dbExecute(con$connection, "INSERT INTO t VALUES (2)")
+  expect_error(DBI::dbExecute(con$connection, "SELECT * FROM nope"))
+  expect_error(duckdb_client_in_transaction(con), "aborted")
+  expect_identical(duckdb_client_rollback(con), con)
+  expect_false(duckdb_client_in_transaction(con))
+  expect_identical(
+    DBI::dbGetQuery(con$connection, "SELECT a FROM t")$a,
+    integer()
+  )
+  expect_error(duckdb_client_rollback(con), "No transaction is active.")
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_rollback(con), "The connection is closed.")
+})
+
+test_that("dbRollback() works the same for both engines", {
+  skip_if_not_installed("duckdb")
+  dbname <- "kazam-test-dbRollback-engines"
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    }
+  )
+  seen <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), dbname = dbname, engine = engine)
+    other <- DBI::dbConnect(Kazam(), dbname = dbname, engine = engine)
+    cons <- c(cons, con, other)
+    DBI::dbWriteTable(other, "b", data.frame(a = 1L))
+    expect_error(DBI::dbRollback(con), "No transaction is active.")
+    DBI::dbBegin(con)
+    DBI::dbWriteTable(con, "My Table", data.frame(a = 2L))
+    DBI::dbAppendTable(con, "b", data.frame(a = 2L))
+    rolled_back <- withVisible(DBI::dbRollback(con))
+    expect_identical(rolled_back, list(value = TRUE, visible = FALSE))
+    expect_error(DBI::dbRollback(con), "No transaction is active.")
+    # dbWithTransaction() from DBI rolls back through dbRollback() on error.
+    expect_error(
+      DBI::dbWithTransaction(con, {
+        DBI::dbAppendTable(con, "b", data.frame(a = 3L))
+        stop("oops")
+      }),
+      "oops"
+    )
+    seen[[engine]] <- list(
+      tables = DBI::dbListTables(con),
+      b = DBI::dbReadTable(con, "b")
+    )
+    DBI::dbRemoveTable(other, "b")
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbRollback(con), "closed")
+    DBI::dbDisconnect(other)
+  }
+  expect_identical(seen$kazam, list(tables = "b", b = data.frame(a = 1L)))
+  expect_identical(seen$duckdb, seen$kazam)
 })
