@@ -1737,3 +1737,30 @@ test_that("dbRollback() works the same for both engines", {
   expect_identical(seen$kazam, list(tables = "b", b = data.frame(a = 1L)))
   expect_identical(seen$duckdb, seen$kazam)
 })
+
+test_that("dbWithTransaction() rolls back on duckdb, also an aborted transaction", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "t", data.frame(a = 1L))
+  # An error in the code rolls the transaction back.
+  expect_error(
+    DBI::dbWithTransaction(con, {
+      DBI::dbAppendTable(con, "t", data.frame(a = 2L))
+      stop("boom")
+    }),
+    "boom"
+  )
+  expect_error(DBI::dbCommit(con), "No transaction is active.")
+  expect_identical(DBI::dbReadTable(con, "t"), data.frame(a = 1L))
+  # A failed statement aborts the transaction in duckdb,
+  # and dbRollback() ends it all the same.
+  expect_error(
+    DBI::dbWithTransaction(con, {
+      DBI::dbAppendTable(con, "t", data.frame(a = 3L))
+      DBI::dbGetQuery(con, "SELECT * FROM nope")
+    })
+  )
+  expect_error(DBI::dbCommit(con), "No transaction is active.")
+  expect_identical(DBI::dbReadTable(con, "t"), data.frame(a = 1L))
+})
