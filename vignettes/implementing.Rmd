@@ -352,3 +352,6 @@ and every later `dbBegin()` on that connection fails.
 35. [#174](https://github.com/r-dbi/RKazam/pull/174):
    implement `dbBind()` for Arrow results through the same `glue_bind()` as for data frame results, so that data frame or list parameters re-execute the shared client statement for the next `dbFetchArrow()`.
    `arrow_send_query_schema_stable` now clears its result, so its default skip arg is gone.
+36. [#175](https://github.com/r-dbi/RKazam/pull/175):
+   implement `dbBindArrow()` for Arrow results: the glue converts the Arrow stream to R vectors with nanoarrow and binds them through the same `glue_bind()` as `dbBind()`, so types map as for data frame parameters.
+   All `arrow_stream_bind_*` tests now run; no skip args changed.
