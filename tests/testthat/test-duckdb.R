@@ -1695,6 +1695,22 @@ test_that("duckdb_client_rollback() discards the transaction and needs one", {
   expect_error(duckdb_client_rollback(con), "The connection is closed.")
 })
 
+test_that("duckdb_client_rollback() passes on errors other than an aborted transaction", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  duckdb_client_begin(con)
+  local_mocked_bindings(
+    duckdb_client_in_transaction = function(con) stop("Connection lost.")
+  )
+  expect_error(duckdb_client_rollback(con), "Connection lost.")
+  # The error came before the ROLLBACK: the transaction is still active.
+  local_mocked_bindings(
+    duckdb_client_in_transaction = function(con) TRUE
+  )
+  expect_identical(duckdb_client_rollback(con), con)
+})
+
 test_that("dbRollback() works the same for both engines", {
   skip_if_not_installed("duckdb")
   dbname <- "kazam-test-dbRollback-engines"
