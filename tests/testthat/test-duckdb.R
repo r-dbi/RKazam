@@ -988,11 +988,17 @@ test_that("duckdb_client_table_exists() finds temporary and own tables", {
 
   DBI::dbExecute(con$connection, "CREATE TABLE \"My Table\" (a INTEGER)")
   DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE t (a INTEGER)")
-  # The tables of other attached databases do not count.
+  # Views count, as for dbListTables(); the tables of other schemas
+  # and other attached databases do not, as a bare name does not find them.
+  DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT 1 AS a")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.st (a INTEGER)")
   DBI::dbExecute(con$connection, "ATTACH ':memory:' AS other")
   DBI::dbExecute(con$connection, "CREATE TABLE other.o (a INTEGER)")
   expect_true(duckdb_client_table_exists(con, "My Table"))
   expect_true(duckdb_client_table_exists(con, "t"))
+  expect_true(duckdb_client_table_exists(con, "v"))
+  expect_false(duckdb_client_table_exists(con, "st"))
   expect_false(duckdb_client_table_exists(con, "o"))
 
   # Names are matched regardless of case, as in the Kazam server,

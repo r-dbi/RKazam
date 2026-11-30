@@ -201,7 +201,8 @@ duckdb_client_tables <- function(con) {
 # Names are matched regardless of case, as the Kazam server does:
 # a name exists if a statement could reach it by that name.
 # The client asks the same catalog query as duckdb_client_tables(),
-# so both always agree on which tables the connection sees.
+# so both always agree on which tables the connection sees:
+# views count as tables, tables of other schemas or databases do not.
 # Whether a temporary table hides another one does not matter here:
 # the name exists either way.
 duckdb_client_table_exists <- function(con, name) {
