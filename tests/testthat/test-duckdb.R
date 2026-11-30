@@ -997,6 +997,35 @@ test_that("duckdb_client_tables() follows the search path", {
   }
 })
 
+test_that("duckdb_client_tables() folds ASCII case only, in every locale", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  # duckdb treats "\u00c9" and "\u00e9" as two tables, "Ab" and "aB" as one.
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00c9\" (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00e9\" (b INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"Ab\" (c INTEGER)")
+  expect_error(
+    DBI::dbExecute(con$connection, "CREATE TABLE \"aB\" (d INTEGER)"),
+    "already exists"
+  )
+  expect_identical(duckdb_client_fold_case("\u00c9Ab"), "\u00c9ab")
+  for (locale in c("C", "C.UTF-8")) {
+    old <- Sys.getlocale("LC_CTYPE")
+    ok <- suppressWarnings(Sys.setlocale("LC_CTYPE", locale)) != ""
+    if (ok) {
+      expect_setequal(duckdb_client_tables(con), c("\u00c9", "\u00e9", "Ab"))
+      expect_true(duckdb_client_table_exists(con, "\u00c9"))
+      expect_true(duckdb_client_table_exists(con, "\u00e9"))
+      expect_true(duckdb_client_table_exists(con, "AB"))
+    }
+    Sys.setlocale("LC_CTYPE", old)
+  }
+  DBI::dbExecute(con$connection, "DROP TABLE \"\u00c9\"")
+  expect_false(duckdb_client_table_exists(con, "\u00c9"))
+  expect_true(duckdb_client_table_exists(con, "\u00e9"))
+})
+
 test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
   skip_if_not_installed("duckdb")
   tables <- list()
@@ -1268,6 +1297,48 @@ test_that("duckdb_client_table_columns() follows the order of the search path", 
   }
   DBI::dbExecute(con$connection, "SET search_path = 's,main'")
   expect_identical(duckdb_client_table_columns(con, "t")$names, "s")
+})
+
+test_that("duckdb_client_table_columns() ignores the default sort order settings", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(
+    con$connection,
+    "CREATE TABLE t (a INTEGER, b INTEGER, c INTEGER)"
+  )
+  DBI::dbExecute(con$connection, "CREATE TABLE s.t (x INTEGER)")
+  DBI::dbExecute(con$connection, "SET default_order = 'desc'")
+  DBI::dbExecute(con$connection, "SET default_null_order = 'nulls_first'")
+  expect_identical(
+    duckdb_client_table_columns(con, "t")$names,
+    c("a", "b", "c")
+  )
+  # With only s on the search path, main is searched after it.
+  DBI::dbExecute(con$connection, "SET search_path = 's'")
+  expect_identical(
+    duckdb_client_table_columns(con, "t")$names,
+    names(DBI::dbGetQuery(con$connection, "SELECT * FROM t"))
+  )
+  expect_identical(duckdb_client_table_columns(con, "T")$names, "x")
+})
+
+test_that("duckdb_client_table_columns() folds ASCII case only", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  # duckdb treats "\u00c9" and "\u00e9" as two tables.
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00c9a\" (upper INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00e9a\" (lower INTEGER)")
+  expect_identical(duckdb_client_table_columns(con, "\u00c9A")$names, "upper")
+  expect_identical(duckdb_client_table_columns(con, "\u00e9A")$names, "lower")
+  DBI::dbExecute(con$connection, "DROP TABLE \"\u00c9a\"")
+  expect_error(duckdb_client_table_columns(con, "\u00c9a"), "not found")
+  # A collation set by the user does not change how names match.
+  DBI::dbExecute(con$connection, "SET default_collation = 'nocase'")
+  expect_error(duckdb_client_table_columns(con, "\u00c9a"), "not found")
+  expect_identical(duckdb_client_table_columns(con, "\u00e9A")$names, "lower")
 })
 
 test_that("duckdb_client_table_columns() only describes tables and views", {
