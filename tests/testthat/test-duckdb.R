@@ -1057,8 +1057,17 @@ test_that("duckdb_client_table_exists() finds temporary and own tables", {
 
 test_that("dbExistsTable() on a duckdb connection matches the Kazam engine", {
   skip_if_not_installed("duckdb")
+  # Every connection is closed at the end, also if an expectation fails.
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    },
+    add = TRUE
+  )
   for (engine in c("kazam", "duckdb")) {
     con <- DBI::dbConnect(Kazam(), engine = engine)
+    cons[[engine]] <- con
     expect_false(DBI::dbExistsTable(con, "My Table"))
     DBI::dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
     DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
