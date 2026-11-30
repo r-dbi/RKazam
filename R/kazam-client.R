@@ -116,6 +116,13 @@ kazam_client_server_version <- function(con) {
   kazam_client_request(con$session, list(op = "server_version"))$version
 }
 
+# Like PQdb() in libpq, reports the name of the database
+# that a connection was opened for.
+# The handle remembers it, so no round trip to the server is needed.
+kazam_client_dbname <- function(con) {
+  con$dbname
+}
+
 # Like the ".tables" command of the sqlite3 shell,
 # lists the tables that the connection sees, its temporary tables included,
 # with their names as the server stores them.

@@ -89,6 +89,21 @@ test_that("connection info reports the server version and the database name", {
   DBI::dbDisconnect(con)
   expect_error(DBI::dbGetInfo(con), "closed")
 })
+
+test_that("connection info for the duckdb engine comes from duckdb", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), dbname = "test-info-duckdb", engine = "duckdb")
+  info <- DBI::dbGetInfo(con)
+  expect_identical(
+    info$db.version,
+    DBI::dbGetInfo(con@state$client$connection)$db.version
+  )
+  expect_type(info$db.version, "character")
+  expect_identical(info$dbname, "test-info-duckdb")
+  expect_true(all(is.na(unlist(info[c("username", "host", "port")]))))
+  DBI::dbDisconnect(con)
+  expect_error(DBI::dbGetInfo(con), "closed")
+})
 test_that("sending a query keeps the executed statement in the result's state", {
   con <- DBI::dbConnect(Kazam())
   res <- DBI::dbSendQuery(con, "SELECT 1.5 AS a")

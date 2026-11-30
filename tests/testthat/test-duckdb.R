@@ -43,3 +43,22 @@ test_that("duckdb_client_is_open() and duckdb_client_disconnect() follow the han
   # Disconnecting again does nothing.
   expect_silent(duckdb_client_disconnect(con))
 })
+
+test_that("duckdb_client_server_version() reports the duckdb library's version", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  version <- duckdb_client_server_version(con)
+  expect_type(version, "character")
+  expect_identical(version, DBI::dbGetInfo(con$connection)$db.version)
+})
+
+test_that("duckdb_client_dbname() remembers the name of the database", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect("test-duckdb-dbname")
+  on.exit(duckdb_client_disconnect(con))
+  expect_identical(duckdb_client_dbname(con), "test-duckdb-dbname")
+  private <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(private), add = TRUE)
+  expect_identical(duckdb_client_dbname(private), ":memory:")
+})

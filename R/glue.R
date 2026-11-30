@@ -123,11 +123,10 @@ glue_disconnect <- function(conn) {
 # so the components that do not apply are NA, as the DBI specification asks.
 # A password is never part of the result.
 glue_connection_info <- function(conn) {
-  glue_skip_if_duckdb(conn@state, "dbGetInfo()")
   client <- glue_client(conn)
   list(
-    db.version = kazam_client_server_version(client),
-    dbname = client$dbname,
+    db.version = glue_call(conn@state, "server_version", client),
+    dbname = glue_call(conn@state, "dbname", client),
     username = NA_character_,
     host = NA_character_,
     port = NA_character_

@@ -75,3 +75,15 @@ duckdb_client_disconnect <- function(con) {
   con$connection <- NULL
   invisible(con)
 }
+
+# Like kazam_client_server_version(), reports the version of the database
+# that a connection talks to: the version of the duckdb library.
+duckdb_client_server_version <- function(con) {
+  DBI::dbGetInfo(con$connection)$db.version
+}
+
+# Like kazam_client_dbname(), reports the name of the database
+# that a connection was opened for, as remembered by the handle.
+duckdb_client_dbname <- function(con) {
+  con$dbname
+}
