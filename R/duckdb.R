@@ -287,11 +287,7 @@ duckdb_client_bind <- function(stmt, params) {
     stop("The statement has been finalized.", call. = FALSE)
   }
   stmt$params <- lapply(params, function(param) {
-    duckdb_client_param_value(
-      param$type,
-      param$value,
-      query = duckdb_client_is_query(stmt)
-    )
+    duckdb_client_param_value(param$type, param$value)
   })
   # The result of an earlier execution is gone:
   # nothing has been fetched from the next one yet.
@@ -306,16 +302,20 @@ duckdb_client_bind <- function(stmt, params) {
 # days and seconds since 1970-01-01 UTC become dates and timestamps,
 # and BIGINT a 64-bit integer if bit64 is installed
 # (see duckdb_client_bigint()), else a double.
-# A time of day, seconds since midnight, has no R class that duckdb binds as TIME.
-# In a query, it is bound as a difftime, which duckdb binds as an INTERVAL:
-# that compares with times, also with times written as text.
-# duckdb cannot cast an INTERVAL to TIME, though, e.g. to insert it
-# into a TIME column, so a statement that is not a query, such as INSERT,
-# gets the time as text instead, such as "12:34:56.500000",
-# which duckdb casts to TIME.
+# A time of day, seconds since midnight, has no R class that duckdb binds as TIME:
+# duckdb binds a difftime as an INTERVAL, which it cannot cast to TIME or compare
+# with a TIME, e.g. in `INSERT INTO t VALUES (?)` or `WHERE a = ?`
+# for a TIME column `a`, or in `CAST(? AS TIME)`.
+# So a time is bound as text, such as "12:34:56.5", which duckdb casts to TIME
+# wherever a TIME is expected.
+# Where nothing tells duckdb to expect a TIME, the value stays text:
+# `SELECT ?` returns a string, not a time of day, and `? = '12:34:56.5'`
+# compares strings. The text is written like the literal that DBI's
+# dbQuoteLiteral() writes for a single time, so that such a comparison
+# with a quoted time holds when the times are equal.
 # Booleans, integers, doubles, strings, and blobs (lists of raw vectors)
 # are bound as they are.
-duckdb_client_param_value <- function(type, value, query = TRUE) {
+duckdb_client_param_value <- function(type, value) {
   switch(
     type,
     BIGINT = if (requireNamespace("bit64", quietly = TRUE)) {
@@ -324,24 +324,24 @@ duckdb_client_param_value <- function(type, value, query = TRUE) {
       value
     },
     DATE = structure(value, class = "Date"),
-    TIME = if (query) {
-      structure(value, class = "difftime", units = "secs")
-    } else {
-      duckdb_client_time_text(value)
-    },
+    TIME = duckdb_client_time_text(value),
     TIMESTAMP = structure(value, class = c("POSIXct", "POSIXt"), tzone = "UTC"),
     value
   )
 }
 
-# Seconds since midnight as text that duckdb casts to TIME,
-# with microseconds, the precision of duckdb's TIME.
+# Seconds since midnight as text that duckdb casts to TIME, such as "12:34:56"
+# or "12:34:56.5": up to microseconds, the precision of duckdb's TIME,
+# without trailing zeros, as DBI's dbQuoteLiteral() writes a single time.
 duckdb_client_time_text <- function(seconds) {
+  # Rounded first, so that 59.9999999 seconds become a minute, not "60".
+  seconds <- round(seconds, 6)
+  fraction <- sub("\\.$", "", sub("0+$", "", sprintf("%09.6f", seconds %% 60)))
   text <- sprintf(
-    "%02d:%02d:%09.6f",
+    "%02d:%02d:%s",
     as.integer(seconds %/% 3600),
     as.integer(seconds %% 3600 %/% 60),
-    seconds %% 60
+    fraction
   )
   text[is.na(seconds)] <- NA_character_
   text

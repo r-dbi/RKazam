@@ -784,14 +784,10 @@ test_that("duckdb_client_param_value() turns server storage into R classes", {
     duckdb_client_param_value("TIMESTAMP", 3600),
     as.POSIXct("1970-01-01 01:00:00", tz = "UTC")
   )
+  # Times become text, written like DBI's literals, rounded to microseconds.
   expect_identical(
-    duckdb_client_param_value("TIME", 60),
-    as.difftime(60, units = "secs")
-  )
-  # Statements other than queries get times as text.
-  expect_identical(
-    duckdb_client_param_value("TIME", c(45296.5, NA), query = FALSE),
-    c("12:34:56.500000", NA)
+    duckdb_client_param_value("TIME", c(45296.5, 60, 1.25, 59.9999999, NA)),
+    c("12:34:56.5", "00:01:00", "00:00:01.25", "00:01:00", NA)
   )
   expect_identical(duckdb_client_param_value("VARCHAR", "x"), "x")
   skip_if_not_installed("bit64")
@@ -835,7 +831,9 @@ test_that("dbBind() and params = on a duckdb connection match the Kazam engine",
   expect_identical(rows$b, 1.5)
   expect_identical(rows$c, as.Date("2020-01-01"))
   expect_equal(as.numeric(rows$d), as.numeric(values[[4]]))
-  expect_equal(as.numeric(rows$e), 3600)
+  # A time stays text where nothing asks for a TIME,
+  # see duckdb_client_param_value().
+  expect_identical(rows$e, "01:00:00")
   expect_identical(unclass(rows$f)[[1]], as.raw(1:2))
 
   # A time can be inserted into a TIME column, see duckdb_client_param_value().
@@ -863,6 +861,40 @@ test_that("dbBind() and params = on a duckdb connection match the Kazam engine",
   res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a")
   expect_identical(DBI::dbBind(res, list(1:2)), res)
   DBI::dbClearResult(res)
+})
+
+test_that("dbBind() on a duckdb connection binds times wherever a TIME is expected", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  hour <- list(as.difftime(3600, units = "secs"))
+  DBI::dbExecute(con, "CREATE TEMPORARY TABLE tt (a TIME, b INTEGER)")
+
+  rows <- DBI::dbGetQuery(
+    con,
+    "INSERT INTO tt VALUES (?, 1) RETURNING a",
+    params = hour
+  )
+  expect_equal(as.numeric(rows$a, units = "secs"), 3600)
+  expect_identical(
+    DBI::dbExecute(con, "INSERT INTO tt SELECT ?, 3", params = hour),
+    1L
+  )
+  rows <- DBI::dbGetQuery(con, "SELECT CAST(? AS TIME) AS a", params = hour)
+  expect_equal(as.numeric(rows$a, units = "secs"), 3600)
+  rows <- DBI::dbGetQuery(
+    con,
+    "SELECT b FROM tt WHERE a = ? ORDER BY b",
+    params = hour
+  )
+  expect_identical(rows$b, c(1L, 3L))
+  # Compared with a time that DBI quoted, the text matches.
+  rows <- DBI::dbGetQuery(
+    con,
+    paste0("SELECT ? = ", DBI::dbQuoteLiteral(con, hour[[1]]), " AS a"),
+    params = hour
+  )
+  expect_true(rows$a)
 })
 
 test_that("duckdb_client_tables() lists temporary and own tables only", {
