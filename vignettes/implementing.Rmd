@@ -99,7 +99,8 @@ Table names are matched regardless of case here as everywhere else,
 so a table `X` that the transaction created replaces a table `x` that another session created meanwhile.
 `COMMIT` or `ROLLBACK` without an active transaction is an error from the server, as the DBI specification requires.
 On duckdb, a failed statement inside a transaction aborts it, a state the Kazam server doesn't have:
-`dbBegin()` and `dbCommit()` then raise duckdb's "transaction is aborted" error until `dbRollback()` ends the transaction.
+`dbBegin()` and `dbCommit()` then raise duckdb's "transaction is aborted" error until `dbRollback()` ends the transaction,
+which it does in that state as well, so `dbWithTransaction()` also cleans up after a failed statement.
 With all three in place, DBI's default `dbWithTransaction()` works without a method of its own.
 An open transaction keeps the shared tables as of `BEGIN` alive in memory, even after other sessions have replaced them.
 Closing the session drops an open transaction.
