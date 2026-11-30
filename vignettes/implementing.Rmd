@@ -70,10 +70,11 @@ where the DBI package talks to a client library, and the client library talks to
    sessions with temporary tables and transactions,
    a tokenizer, parser, and evaluator for SQL,
    and the storage of tables as typed columns.
-5. **duckdb** (`R/duckdb.R`, introduced by the second phase, after the home-grown back end):
+5. **duckdb** (`R/duckdb.R`, since step 39, the start of the second phase):
    `duckdb_client_*()` functions with the same signatures and semantics as `kazam_client_*()`,
    implemented by wrapping the duckdb package.
-   The glue will then call these instead of the home-grown client.
+   The glue calls these instead of the home-grown client for connections opened with `engine = "duckdb"`,
+   see [Switching to duckdb](#switching-to-duckdb).
 
 In short, the creation of environments that store connection state belongs in the glue,
 and the parsing of SQL belongs in the server.
@@ -110,9 +111,18 @@ The tests live in two files:
   the driver, the arguments for `dbConnect()`, the tweaks, and the tests skipped by default.
 - `tests/testthat/test-DBItest.R` runs all tests with `DBItest::test_all()`.
 
+Since step 39, the helper defines one function per engine that creates its context,
+`make_kazam_context()` and `make_duckdb_context()`,
+because DBItest runs against the context created last.
+`test-DBItest.R` creates the Kazam context right before running the tests,
+and `tests/testthat/test-DBItest-duckdb.R` does the same for the duckdb engine,
+with its own `default_skip`.
+Loading the helpers creates the Kazam context, so `DBItest::test_some()` works as before.
+
 Unit tests for the glue live in `tests/testthat/test-glue.R`,
 those for the client in `tests/testthat/test-kazam-client.R`,
-and those for the server in `tests/testthat/test-kazam-server.R`.
+those for the server in `tests/testthat/test-kazam-server.R`,
+and those for the duckdb client in `tests/testthat/test-duckdb.R`.
 
 
 ### Stubs
@@ -194,6 +204,41 @@ Fix the first failure in a run before looking at the others.
 Likewise, a test that skips inside a transaction on the connection that all tests share leaves the transaction open,
 and every later `dbBegin()` on that connection fails.
 
+
+## Switching to duckdb
+
+In the second phase, the home-grown client and server give way to the duckdb package.
+Every intermediate step must still pass all tests,
+so both engines live side by side until the switch is complete:
+
+```r
+con <- dbConnect(Kazam(), engine = "duckdb")
+```
+
+`engine` is `"kazam"` by default, until the last step of the phase makes `"duckdb"` the default.
+The glue keeps the engine in the state of the connection
+and calls the client verbs through `glue_call()`, which picks `kazam_client_<verb>()` or `duckdb_client_<verb>()`.
+Because `R/duckdb.R` offers the same verbs, with the same arguments and return values,
+a glue function changes only in which client it calls, and the DBI methods do not change at all.
+The duckdb client uses DBI on `duckdb::duckdb()` as the native library that it wraps.
+Like a Kazam database, a named duckdb database is shared by all connections of the process and lives in memory as long as the process,
+while `":memory:"` gives each connection a private database.
+
+The glue moves to duckdb one DBI method per step, with the same stub-and-skip method as the first phase.
+A glue function whose verbs have not been converted yet starts with
+
+```r
+glue_skip_if_duckdb(conn@state, "dbListTables()")
+```
+
+which skips the test with "Not yet converted to duckdb: dbListTables()" for a duckdb connection
+and does nothing for a Kazam connection.
+Converting a method replaces its client calls with `glue_call()`,
+adds the `duckdb_client_*()` verbs it needs,
+removes its skip, and removes the entries in the duckdb context's `default_skip` that now pass.
+The DBItest run for the duckdb engine thus starts with mostly skips and ends with the same tests as the Kazam run, or more.
+`dbConnect()`, `dbIsValid()`, and `dbDisconnect()` for connections are converted together in the first step,
+because DBItest disconnects its shared connection outside of any test, where a skip would abort the whole run.
 
 ## Steps
 
