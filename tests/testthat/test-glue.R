@@ -593,6 +593,8 @@ test_that("dbRollback() discards the transaction's changes", {
 })
 
 test_that("dbSendQueryArrow() runs the query like dbSendQuery(), in its own result state", {
+  # DBI's Arrow generics need nanoarrow, which is only suggested.
+  skip_if_not_installed("nanoarrow")
   con <- DBI::dbConnect(Kazam())
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
@@ -627,7 +629,7 @@ test_that("dbFetchArrow() returns all remaining rows as an Arrow stream", {
     con,
     paste(
       "SELECT 1 AS i, 1.5 AS d, 'x' AS s, TRUE AS b,",
-      "CAST('2020-01-01' AS DATE) AS dt, CAST('10:00:00' AS TIME) AS tm,",
+      "CAST('2020-01-01' AS DATE) AS dt, CAST('10:00:00.123456' AS TIME) AS tm,",
       "CAST('2020-01-01 10:00:00' AS TIMESTAMP) AS ts,",
       "CAST(X'0102' AS BLOB) AS bl, CAST(12345678901 AS BIGINT) AS bi"
     )
@@ -641,15 +643,52 @@ test_that("dbFetchArrow() returns all remaining rows as an Arrow stream", {
   # BIGINT is a 64-bit integer, although the connection returns numeric.
   expect_identical(
     unname(formats),
-    c("i", "g", "u", "b", "tdD", "ttm", "tsu:UTC", "z", "l")
+    c("i", "g", "u", "b", "tdD", "ttu", "tsu:UTC", "z", "l")
   )
   df <- as.data.frame(stream)
   expect_identical(df$i, 1L)
+  # Microseconds survive.
+  expect_equal(as.numeric(df$tm), 36000.123456)
   expect_equal(as.numeric(df$bi), 12345678901)
   # Nothing is left: a second fetch returns zero rows with the same columns.
   expect_identical(dim(as.data.frame(DBI::dbFetchArrow(res))), c(0L, 9L))
   DBI::dbClearResult(res)
   expect_error(DBI::dbFetchArrow(res), "cleared")
+})
+
+test_that("dbFetchArrow() takes Arrow types from the column types, not the data", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TABLE t (b BLOB, i BIGINT)")
+  formats <- function(stream) {
+    children <- nanoarrow::infer_nanoarrow_schema(stream)$children
+    unname(vapply(children, function(x) x$format, character(1)))
+  }
+
+  # Zero rows: nothing to infer a type from.
+  stream <- DBI::dbGetQueryArrow(con, "SELECT * FROM t")
+  expect_identical(formats(stream), c("z", "l"))
+
+  # Only NULL blobs.
+  DBI::dbExecute(con, "INSERT INTO t VALUES (NULL, NULL)")
+  stream <- DBI::dbGetQueryArrow(con, "SELECT * FROM t")
+  expect_identical(formats(stream), c("z", "l"))
+  df <- as.data.frame(stream)
+  expect_identical(nrow(df), 1L)
+  expect_null(df$b[[1]])
+  expect_true(is.na(df$i))
+})
+
+test_that("dbFetchArrow() turns BIGINT values outside the int64 range into NA", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TABLE t (i BIGINT)")
+  DBI::dbAppendTable(con, "t", data.frame(i = c(1, -2^63, 2^63, -2^64)))
+  stream <- suppressWarnings(DBI::dbGetQueryArrow(con, "SELECT * FROM t"))
+  out <- suppressWarnings(as.data.frame(stream)$i)
+  expect_equal(as.numeric(out), c(1, -2^63, NA, NA))
 })
 
 test_that("dbFetchArrowChunk() returns the next chunk as an Arrow array", {
