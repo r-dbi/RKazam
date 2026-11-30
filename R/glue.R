@@ -68,27 +68,6 @@ glue_call <- function(state, verb, ...) {
   fun(...)
 }
 
-# The glue is moved to the duckdb engine one DBI method at a time.
-# A glue function whose verbs have not been converted yet calls this first.
-# For a duckdb connection, the test that called it is skipped,
-# as the stubs of the unimplemented methods did (see the vignette).
-# Outside of tests, a skip would escape try() and tryCatch(error = ),
-# so users get an ordinary error instead.
-# The connection's state tells the engine; a result passes its connection's.
-glue_skip_if_duckdb <- function(state, method) {
-  if (!identical(state$engine, "duckdb")) {
-    return(invisible())
-  }
-  if (requireNamespace("testthat", quietly = TRUE) && testthat::is_testing()) {
-    testthat::skip(paste0("Not yet converted to duckdb: ", method))
-  }
-  stop(
-    method,
-    ' is not yet supported for engine = "duckdb".',
-    call. = FALSE
-  )
-}
-
 # Connection ------------------------------------------------------------------
 
 # Opens a client connection to the database with the chosen engine
@@ -342,7 +321,6 @@ glue_bind <- function(res, params) {
 # Every column of an Arrow stream has a name: for positional placeholders
 # DBI asks for empty names, other names are an error, as in dbBind().
 glue_bind_arrow <- function(res, params) {
-  glue_skip_if_duckdb(res@connection@state, "dbBindArrow()")
   glue_require_nanoarrow()
   stream <- nanoarrow::as_nanoarrow_array_stream(params)
   schema <- stream$get_schema()
@@ -357,9 +335,12 @@ glue_bind_arrow <- function(res, params) {
   }
   values <- as.list(nanoarrow::convert_array_stream(stream, to = ptype))
 
-  # The server stores BIGINT as a double, exact only up to 2^53, see glue_bigint():
-  # beyond that, the value the server stores may differ from the one sent.
-  for (x in values[is_int64]) {
+  # The Kazam server stores BIGINT as a double, exact only up to 2^53,
+  # see glue_bigint(): beyond that, the value it stores may differ from the one sent.
+  # duckdb stores 64-bit integers, and the duckdb client binds integer64 exactly,
+  # see glue_param().
+  is_inexact <- identical(res@connection@state$engine, "kazam")
+  for (x in values[is_int64 & is_inexact]) {
     if (any(abs(x) >= 2^53, na.rm = TRUE)) {
       warning(
         "Values of 64-bit integers beyond 2^53 may be inexact.",
@@ -439,6 +420,10 @@ glue_bind_statement <- function(state, stmt, params) {
 # Dates are days and timestamps seconds since 1970-01-01 UTC,
 # whatever the time zone they are displayed in;
 # times of day are seconds since midnight, whatever their units.
+# The one exception are 64-bit integers: an integer64 (from the bit64 package)
+# stays an integer64, the only R vector that holds all of them exactly.
+# The Kazam client turns it into the double that the server stores,
+# the duckdb client binds it as it is, so that duckdb gets the exact values.
 # An unsupported type is an error.
 glue_param <- function(x) {
   type <- glue_data_type(x)
@@ -449,8 +434,7 @@ glue_param <- function(x) {
     type,
     BOOLEAN = as.logical(unclass(x)),
     INTEGER = as.integer(unclass(x)),
-    # integer64 has its own as.double() method, which keeps NA.
-    BIGINT = as.double(x),
+    BIGINT = x,
     DOUBLE = as.double(unclass(x)),
     VARCHAR = enc2utf8(as.character(x)),
     BLOB = lapply(unclass(x), function(b) if (is.null(b)) NULL else as.raw(b)),
