@@ -1035,6 +1035,11 @@ test_that("duckdb_client_table_exists() finds temporary and own tables", {
   expect_true(duckdb_client_table_exists(con, "v"))
   expect_false(duckdb_client_table_exists(con, "st"))
   expect_false(duckdb_client_table_exists(con, "o"))
+  # A schema on the search path makes its tables reachable by bare name.
+  DBI::dbExecute(con$connection, "SET search_path = 's,main'")
+  expect_true(duckdb_client_table_exists(con, "st"))
+  expect_true(duckdb_client_table_exists(con, "My Table"))
+  DBI::dbExecute(con$connection, "RESET search_path")
 
   # Names are matched regardless of case, as in the Kazam server,
   # and are plain names: quotes or dots are part of the name.
