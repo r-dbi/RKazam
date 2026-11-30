@@ -580,6 +580,9 @@ glue_column <- function(type, x, bigint = "numeric") {
 
 # The Kazam client sends BIGINT as a double, the duckdb client as integer64,
 # which converts exactly to integer64 and character.
+# One value is lost: bit64 uses the bit pattern of -2^63, the smallest BIGINT,
+# for NA, so that value arrives as NA from the duckdb client already,
+# and stays NA whatever `bigint` asks for.
 glue_bigint <- function(x, bigint) {
   switch(
     bigint,

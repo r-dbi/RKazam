@@ -343,6 +343,8 @@ duckdb_client_fetch <- function(stmt, n) {
 # if bit64 is installed, see duckdb_client_bigint(),
 # because a double is exact only up to 2^53;
 # the glue converts either as the `bigint` argument of dbConnect() asks.
+# As integer64, the smallest BIGINT, -2^63, is NA: bit64 uses its bit pattern
+# for missing values.
 # duckdb returns an ENUM as a factor, which becomes VARCHAR.
 duckdb_client_column_value <- function(type, x) {
   switch(
