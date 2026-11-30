@@ -357,24 +357,49 @@ glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
 # Fetches all remaining rows of a result as an Arrow array stream
 # (nanoarrow), for dbFetchArrow().
 # The client has only one way to fetch rows, so the glue fetches a data frame
-# and lets nanoarrow convert it, as DBI's default methods for Arrow do:
-# logical becomes bool, Date date32, hms time32, POSIXct a timestamp with its
-# time zone, and a list of raw vectors binary.
-# Only BIGINT differs: Arrow has a 64-bit integer type, which DBI asks for
-# whatever the `bigint` argument of dbConnect() says.
-# The doubles of the server are converted to it directly,
-# so this does not need the bit64 package.
+# and lets nanoarrow convert it, as DBI's default methods for Arrow do.
+# The Arrow type of each column comes from its Kazam type, not from the data:
+# a BLOB column without any non-NULL value would otherwise look like
+# a list of logicals.
 glue_fetch_arrow <- function(res) {
   glue_require_nanoarrow()
   data <- glue_fetch(res, -1, bigint = "numeric")
   types <- kazam_client_columns(res@state$statement)$types
-  fields <- lapply(data, nanoarrow::infer_nanoarrow_schema)
-  fields[types == "BIGINT"] <- list(nanoarrow::na_int64())
+  # BIGINT is stored as a double, which may lie outside the range of a
+  # 64-bit integer: nanoarrow would wrap it around, NA is honest.
+  bigint <- types == "BIGINT"
+  data[bigint] <- lapply(data[bigint], function(x) {
+    x[!is.na(x) & (x >= 2^63 | x < -2^63)] <- NA
+    x
+  })
+  fields <- lapply(types, glue_arrow_type)
+  names(fields) <- names(data)
   array <- nanoarrow::as_nanoarrow_array(
     data,
     schema = nanoarrow::na_struct(fields)
   )
   nanoarrow::basic_array_stream(list(array), validate = FALSE)
+}
+
+# Maps a Kazam type to an Arrow type.
+# BIGINT becomes a 64-bit integer, which DBI asks for in Arrow results
+# whatever the `bigint` argument of dbConnect() says;
+# the doubles of the server are converted to it directly,
+# so this does not need the bit64 package.
+# TIME and TIMESTAMP keep microseconds, as DBI does for timestamps.
+glue_arrow_type <- function(type) {
+  switch(
+    type,
+    BOOLEAN = nanoarrow::na_bool(),
+    INTEGER = nanoarrow::na_int32(),
+    BIGINT = nanoarrow::na_int64(),
+    DOUBLE = nanoarrow::na_double(),
+    VARCHAR = nanoarrow::na_string(),
+    BLOB = nanoarrow::na_binary(),
+    DATE = nanoarrow::na_date32(),
+    TIME = nanoarrow::na_time64("us"),
+    TIMESTAMP = nanoarrow::na_timestamp("us", timezone = "UTC")
+  )
 }
 
 # nanoarrow is only suggested: only users of the Arrow methods need it.

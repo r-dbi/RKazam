@@ -21,6 +21,8 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
+    # The Arrow methods need nanoarrow, which is only suggested
+    if (!requireNamespace("nanoarrow", quietly = TRUE)) "arrow_.*",
     # Kazam server: BIGINT is stored as a double, exact only up to 2^53,
     # so 64-bit integers beyond that cannot be returned without loss
     "data_64_bit_lossless",
