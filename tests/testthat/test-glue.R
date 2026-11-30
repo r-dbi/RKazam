@@ -804,6 +804,28 @@ test_that("dbGetRowsAffected() on an Arrow result is zero for a query", {
   expect_error(DBI::dbGetRowsAffected(res), "cleared")
 })
 
+test_that("dbGetInfo() on an Arrow result describes the result", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_identical(
+    DBI::dbGetInfo(res),
+    list(
+      statement = "SELECT 1 AS a",
+      row.count = 0L,
+      rows.affected = 0L,
+      has.completed = FALSE
+    )
+  )
+  DBI::dbFetchArrow(res)
+  info <- DBI::dbGetInfo(res)
+  expect_identical(info$row.count, 1L)
+  expect_true(info$has.completed)
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetInfo(res), "cleared")
+})
+
 test_that("dbBind() on an Arrow result binds data frame parameters", {
   skip_if_not_installed("nanoarrow")
   con <- DBI::dbConnect(Kazam())
