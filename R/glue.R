@@ -637,6 +637,19 @@ glue_get_statement <- function(res) {
   kazam_client_sql(stmt)
 }
 
+# The information dbGetInfo() returns for a result, Arrow or not:
+# the same four fields as DBI's default method for DBIResult,
+# built from the glue functions behind the individual DBI methods.
+# Like those, this fails for a cleared result.
+glue_result_info <- function(res) {
+  list(
+    statement = glue_get_statement(res),
+    row.count = glue_row_count(res),
+    rows.affected = glue_rows_affected(res),
+    has.completed = glue_has_completed(res)
+  )
+}
+
 # Describes the columns of a result as a data frame with the columns
 # `name` and `type`, as DBI asks.
 # The names are the ones dbFetch() uses, taken unchanged from the client.

@@ -498,9 +498,12 @@ test_that("dbListObjects() lists tables as Ids, none of them a prefix", {
   expect_identical(objects$is_prefix, c(FALSE, FALSE))
   # Kazam has no schemas, so nothing lies below a prefix.
   expect_identical(nrow(dbListObjects(con, prefix = Id(schema = "s"))), 0L)
+  expect_identical(nrow(dbListObjects(con, prefix = "s")), 0L)
+  expect_error(dbListObjects(con, prefix = 1), "SQL, Id, or character")
   dbDisconnect(con)
   on.exit()
   expect_error(dbListObjects(con), "closed")
+  expect_error(dbListObjects(con, prefix = Id(schema = "s")), "closed")
 })
 
 test_that("dbExistsTable() accepts plain, quoted, and Id names", {
@@ -802,6 +805,28 @@ test_that("dbGetRowsAffected() on an Arrow result is zero for a query", {
   expect_identical(DBI::dbGetRowsAffected(res), 0L)
   DBI::dbClearResult(res)
   expect_error(DBI::dbGetRowsAffected(res), "cleared")
+})
+
+test_that("dbGetInfo() on an Arrow result describes the result", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_identical(
+    DBI::dbGetInfo(res),
+    list(
+      statement = "SELECT 1 AS a",
+      row.count = 0L,
+      rows.affected = 0L,
+      has.completed = FALSE
+    )
+  )
+  DBI::dbFetchArrow(res)
+  info <- DBI::dbGetInfo(res)
+  expect_identical(info$row.count, 1L)
+  expect_true(info$has.completed)
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetInfo(res), "cleared")
 })
 
 test_that("dbBind() on an Arrow result binds data frame parameters", {
