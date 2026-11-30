@@ -438,7 +438,7 @@ glue_param <- function(x) {
 # the glue turns each one into the R type that DBI asks for,
 # see glue_column() below.
 glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
-  glue_skip_if_duckdb(res@connection@state, "dbFetch()")
+  state <- res@connection@state
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -449,7 +449,7 @@ glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
   }
   # A statement such as INSERT returns no rows: DBI asks for an empty data frame,
   # with a warning, because fetching from it is most likely a mistake.
-  if (length(kazam_client_columns(stmt)$names) == 0) {
+  if (length(glue_call(state, "columns", stmt)$names) == 0) {
     warning(
       "Fetching from a statement, which returns no rows. ",
       "Use dbSendQuery() for queries.",
@@ -457,7 +457,7 @@ glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
     )
     return(data.frame())
   }
-  chunk <- kazam_client_fetch(stmt, n)
+  chunk <- glue_call(state, "fetch", stmt, n)
 
   columns <- Map(glue_column, chunk$types, chunk$columns, list(bigint))
   # A data frame built by hand, because data.frame() would split
@@ -578,10 +578,15 @@ glue_column <- function(type, x, bigint = "numeric") {
   )
 }
 
+# The Kazam client sends BIGINT as a double, the duckdb client as integer64,
+# which converts exactly to integer64 and character.
 glue_bigint <- function(x, bigint) {
   switch(
     bigint,
     numeric = {
+      # integer64 warns by itself when converting loses precision,
+      # the warning below says the same for both clients.
+      x <- suppressWarnings(as.double(x))
       # Doubles are exact only up to 2^53:
       # beyond that, the value the server stored may differ from the one sent.
       if (any(abs(x) >= 2^53, na.rm = TRUE)) {
@@ -596,11 +601,15 @@ glue_bigint <- function(x, bigint) {
     # values out of the range of R's 32-bit integers become NA without a warning.
     integer = suppressWarnings(as.integer(x)),
     integer64 = bit64::as.integer64(x),
-    character = ifelse(
-      is.na(x),
-      NA_character_,
-      formatC(x, format = "f", digits = 0)
-    )
+    character = if (inherits(x, "integer64")) {
+      as.character(x)
+    } else {
+      ifelse(
+        is.na(x),
+        NA_character_,
+        formatC(x, format = "f", digits = 0)
+      )
+    }
   )
 }
 

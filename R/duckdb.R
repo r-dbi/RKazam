@@ -250,6 +250,55 @@ duckdb_client_column_type <- function(x) {
   )
 }
 
+# Like kazam_client_columns(), describes the columns of an executed statement,
+# as duckdb_client_execute() stored them.
+duckdb_client_columns <- function(stmt) {
+  if (is.null(stmt$result)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  if (is.null(stmt$columns)) {
+    stop("The statement has not been executed.", call. = FALSE)
+  }
+  list(names = stmt$columns$names, types = stmt$columns$types)
+}
+
+# Like kazam_client_fetch(), returns the next `n` rows of an executed query
+# (all remaining rows for a negative `n`) as typed columns,
+# and remembers whether the last row has been sent and how many rows were.
+# duckdb keeps the rows of the result and hands them out in chunks,
+# already converted to R vectors, see duckdb_client_column_value().
+duckdb_client_fetch <- function(stmt, n) {
+  if (is.null(stmt$result)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  rows <- DBI::dbFetch(stmt$result, n = n)
+  # duckdb knows that a result without rows is complete before any fetch,
+  # the Kazam client only learns it from a fetch: asking after the fetch
+  # gives the same answer for both.
+  stmt$completed <- DBI::dbHasCompleted(stmt$result)
+  stmt$row_count <- stmt$row_count + nrow(rows)
+  list(
+    names = stmt$columns$names,
+    types = stmt$columns$types,
+    columns = unname(Map(duckdb_client_column_value, stmt$columns$types, rows)),
+    nrow = nrow(rows)
+  )
+}
+
+# A column as duckdb converted it, in the storage that the Kazam client uses
+# for its type, see kazam_server_types, with one exception:
+# BIGINT stays a 64-bit integer (integer64 from the bit64 package),
+# because a double is exact only up to 2^53;
+# the glue converts it as the `bigint` argument of dbConnect() asks.
+# duckdb returns an ENUM as a factor, which becomes VARCHAR.
+duckdb_client_column_value <- function(type, x) {
+  switch(
+    type,
+    VARCHAR = as.character(x),
+    x
+  )
+}
+
 # Like kazam_client_finalize(), frees the result, which duckdb holds until then.
 # Finalizing again, or after the connection has been closed, does nothing.
 duckdb_client_finalize <- function(stmt) {
