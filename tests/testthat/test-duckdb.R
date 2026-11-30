@@ -1764,3 +1764,96 @@ test_that("dbWithTransaction() rolls back on duckdb, also an aborted transaction
   expect_error(DBI::dbCommit(con), "No transaction is active.")
   expect_identical(DBI::dbReadTable(con, "t"), data.frame(a = 1L))
 })
+
+test_that("dbFetchArrow() gives the same Arrow schema and values for both engines", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("nanoarrow")
+  sql <- paste(
+    "SELECT 1 AS i, 1.5 AS d, 'x' AS s, TRUE AS b,",
+    "CAST('2020-01-01' AS DATE) AS dt, CAST('10:00:00.123456' AS TIME) AS tm,",
+    "CAST('2020-01-01 10:00:00' AS TIMESTAMP) AS ts,",
+    "CAST(X'0102' AS BLOB) AS bl, CAST(12345678901 AS BIGINT) AS bi"
+  )
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    }
+  )
+  seen <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    cons <- c(cons, con)
+    res <- DBI::dbSendQueryArrow(con, sql)
+    stream <- DBI::dbFetchArrow(res)
+    schema <- nanoarrow::infer_nanoarrow_schema(stream)
+    # Nothing is left: a second fetch returns zero rows with the same schema.
+    rest <- DBI::dbFetchArrow(res)
+    expect_true(DBI::dbHasCompleted(res))
+    expect_identical(DBI::dbGetRowCount(res), 1L)
+    DBI::dbClearResult(res)
+    rest_schema <- nanoarrow::infer_nanoarrow_schema(rest)
+    seen[[engine]] <- list(
+      formats = vapply(schema$children, function(x) x$format, character(1)),
+      data = as.data.frame(stream),
+      rest = dim(as.data.frame(rest)),
+      rest_formats = vapply(
+        rest_schema$children,
+        function(x) x$format,
+        character(1)
+      )
+    )
+  }
+  expect_identical(
+    unname(seen$kazam$formats),
+    c("i", "g", "u", "b", "tdD", "ttu", "tsu:UTC", "z", "l")
+  )
+  expect_identical(seen$kazam$rest, c(0L, 9L))
+  expect_identical(seen$kazam$rest_formats, seen$kazam$formats)
+  expect_identical(seen$duckdb, seen$kazam)
+})
+
+test_that("dbFetchArrow() keeps duckdb's 64-bit integers exact", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("nanoarrow")
+  skip_if_not_installed("bit64")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  # Beyond 2^53, a double could not hold these values, so no warning either.
+  stream <- expect_silent(DBI::dbGetQueryArrow(
+    con,
+    paste(
+      "SELECT CAST('9007199254740993' AS BIGINT) AS i",
+      "UNION ALL SELECT CAST('-9223372036854775807' AS BIGINT)",
+      "UNION ALL SELECT NULL"
+    )
+  ))
+  out <- nanoarrow::convert_array_stream(
+    stream,
+    data.frame(i = bit64::integer64())
+  )
+  expect_identical(
+    as.character(out$i),
+    c("9007199254740993", "-9223372036854775807", NA)
+  )
+})
+
+test_that("dbFetchArrow() on duckdb returns the Arrow schema for zero rows and statements", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TABLE t (b BLOB, i BIGINT)")
+  stream <- DBI::dbGetQueryArrow(con, "SELECT * FROM t")
+  formats <- vapply(
+    nanoarrow::infer_nanoarrow_schema(stream)$children,
+    function(x) x$format,
+    character(1)
+  )
+  expect_identical(unname(formats), c("z", "l"))
+  # Bound parameters go the same way as for dbFetch().
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? + 1 AS a", params = list(1L))
+  expect_identical(as.data.frame(DBI::dbFetchArrow(res)), data.frame(a = 2L))
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbFetchArrow(res), "cleared")
+})

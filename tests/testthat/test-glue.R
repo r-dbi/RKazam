@@ -1136,3 +1136,13 @@ test_that("glue_call() dispatches to the client of the engine", {
   state$engine <- "kazam"
   expect_identical(glue_call(state, "version"), kazam_client_version())
 })
+
+test_that("glue_bigint() for Arrow keeps integer64 and limits doubles to int64", {
+  x <- c(1, -2^63, 2^63, NA)
+  # Large doubles warn as for `bigint = "numeric"`.
+  expect_warning(out <- glue_bigint(x, "arrow"), "beyond 2\\^53")
+  expect_identical(out, c(1, -2^63, NA, NA))
+  skip_if_not_installed("bit64")
+  y <- bit64::as.integer64(c("9007199254740993", NA))
+  expect_identical(glue_bigint(y, "arrow"), y)
+})

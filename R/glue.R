@@ -503,7 +503,6 @@ glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
 # (nanoarrow), for dbFetchArrow(): a stream of one array,
 # see glue_arrow_array().
 glue_fetch_arrow <- function(res) {
-  glue_skip_if_duckdb(res@connection@state, "dbFetchArrow()")
   array <- glue_arrow_array(res, -1)
   nanoarrow::basic_array_stream(list(array), validate = FALSE)
 }
@@ -527,21 +526,18 @@ glue_arrow_chunk_size <- 1000L
 # as an Arrow struct array with one child per column.
 # The client has only one way to fetch rows, so the glue fetches a data frame
 # and lets nanoarrow convert it, as DBI's default methods for Arrow do.
+# This holds for both engines: duckdb could produce Arrow data itself,
+# but only for a query sent in its Arrow mode from the start,
+# which the client's prepare/execute/fetch verbs know nothing about.
 # The Arrow type of each column comes from its Kazam type, not from the data:
 # a BLOB column without any non-NULL value would otherwise look like
 # a list of logicals.
-# So every chunk of a result has the same schema, even an empty chunk.
+# So every chunk of a result has the same schema, even an empty chunk,
+# and both engines give the same schema for the same column types.
 glue_arrow_array <- function(res, n) {
   glue_require_nanoarrow()
-  data <- glue_fetch(res, n, bigint = "numeric")
-  types <- kazam_client_columns(res@state$statement)$types
-  # BIGINT is stored as a double, which may lie outside the range of a
-  # 64-bit integer: nanoarrow would wrap it around, NA is honest.
-  bigint <- types == "BIGINT"
-  data[bigint] <- lapply(data[bigint], function(x) {
-    x[!is.na(x) & (x >= 2^63 | x < -2^63)] <- NA
-    x
-  })
+  data <- glue_fetch(res, n, bigint = "arrow")
+  types <- glue_call(res@connection@state, "columns", res@state$statement)$types
   fields <- lapply(types, glue_arrow_type)
   names(fields) <- names(data)
   nanoarrow::as_nanoarrow_array(
@@ -553,8 +549,9 @@ glue_arrow_array <- function(res, n) {
 # Maps a Kazam type to an Arrow type.
 # BIGINT becomes a 64-bit integer, which DBI asks for in Arrow results
 # whatever the `bigint` argument of dbConnect() says;
-# the doubles of the server are converted to it directly,
-# so this does not need the bit64 package.
+# the Kazam server's doubles are converted to it directly,
+# so this does not need the bit64 package
+# (the duckdb client's integer64 values are converted exactly).
 # TIME and TIMESTAMP keep microseconds, as DBI does for timestamps.
 glue_arrow_type <- function(type) {
   switch(
@@ -612,9 +609,22 @@ glue_column <- function(type, x, bigint = "numeric") {
 # One value is lost: bit64 uses the bit pattern of -2^63, the smallest BIGINT,
 # for NA, so that value arrives as NA from the duckdb client already,
 # and stays NA whatever `bigint` asks for.
+# `bigint = "arrow"` is not offered by dbConnect(): glue_arrow_array() uses it
+# for values that nanoarrow turns into 64-bit integers, see there.
 glue_bigint <- function(x, bigint) {
   switch(
     bigint,
+    # nanoarrow converts integer64 exactly, so the duckdb client's values
+    # pass unchanged; without bit64 they are doubles, as from the Kazam client.
+    # A double may lie outside the range of a 64-bit integer:
+    # nanoarrow would wrap it around, NA is honest.
+    arrow = if (inherits(x, "integer64")) {
+      x
+    } else {
+      x <- glue_bigint(x, "numeric")
+      x[!is.na(x) & (x >= 2^63 | x < -2^63)] <- NA
+      x
+    },
     numeric = {
       # integer64 warns by itself when converting loses precision,
       # the warning below says the same for both clients.
