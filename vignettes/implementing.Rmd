@@ -355,3 +355,7 @@ and every later `dbBegin()` on that connection fails.
 36. [#175](https://github.com/r-dbi/RKazam/pull/175):
    implement `dbBindArrow()` for Arrow results: the glue converts the Arrow stream to R vectors with nanoarrow and binds them through the same `glue_bind()` as `dbBind()`, so types map as for data frame parameters.
    All `arrow_stream_bind_*` tests now run; no skip args changed.
+37. [#176](https://github.com/r-dbi/RKazam/pull/176):
+   implement `dbListObjects()` through `glue_list_objects()`, which wraps the table names from `kazam_client_tables()` in `Id(table = ...)` objects;
+   Kazam has no schemas, so no object is a prefix, and a prefix gives an empty result.
+   This completes the home-grown back end: no stub skips anymore, only the documented `default_skip` entries and skips inside DBItest itself; no skip args changed.
