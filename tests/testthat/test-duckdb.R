@@ -1873,3 +1873,68 @@ test_that("dbFetchArrow() on duckdb returns the Arrow schema for zero rows and s
   DBI::dbClearResult(res)
   expect_error(DBI::dbFetchArrow(res), "cleared")
 })
+
+test_that("dbFetchArrowChunk() cuts the same chunks for both engines", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("nanoarrow")
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    }
+  )
+  formats <- function(array) {
+    schema <- nanoarrow::infer_nanoarrow_schema(array)
+    unname(vapply(schema$children, function(x) x$format, character(1)))
+  }
+  # Fetches chunks until an empty one, recording what each looked like.
+  chunks <- function(con, sql) {
+    res <- DBI::dbSendQueryArrow(con, sql)
+    on.exit(DBI::dbClearResult(res))
+    out <- list()
+    repeat {
+      chunk <- DBI::dbFetchArrowChunk(res)
+      out[[length(out) + 1]] <- list(
+        rows = chunk$length,
+        formats = formats(chunk),
+        completed = DBI::dbHasCompleted(res),
+        row_count = DBI::dbGetRowCount(res)
+      )
+      if (chunk$length == 0 || length(out) > 4) break
+    }
+    out
+  }
+  data <- data.frame(a = 1:2000, b = as.character(1:2000))
+  seen <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    cons <- c(cons, con)
+    DBI::dbWriteTable(con, "t", data)
+    seen[[engine]] <- list(
+      # Exactly two full chunks: complete after the second, then one empty.
+      full = chunks(con, "SELECT a, b FROM t"),
+      # A partial last chunk.
+      partial = chunks(con, "SELECT a, b FROM t WHERE a <= 1500"),
+      # No rows at all: one empty chunk that still has the schema.
+      empty = chunks(con, "SELECT a, b FROM t WHERE a > 2000")
+    )
+  }
+  rows <- function(x) vapply(x, `[[`, integer(1), "rows")
+  expect_identical(rows(seen$kazam$full), c(1000L, 1000L, 0L))
+  expect_identical(rows(seen$kazam$partial), c(1000L, 500L, 0L))
+  expect_identical(rows(seen$kazam$empty), 0L)
+  expect_identical(
+    vapply(seen$kazam$full, `[[`, logical(1), "completed"),
+    c(FALSE, TRUE, TRUE)
+  )
+  expect_identical(
+    vapply(seen$kazam$partial, `[[`, integer(1), "row_count"),
+    c(1000L, 1500L, 1500L)
+  )
+  # The schema stays the same from the first chunk to the empty last one.
+  all_formats <- unlist(
+    lapply(unlist(seen$kazam, recursive = FALSE), `[[`, "formats")
+  )
+  expect_identical(unique(all_formats), c("i", "u"))
+  expect_identical(seen$duckdb, seen$kazam)
+})

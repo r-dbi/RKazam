@@ -510,12 +510,13 @@ glue_fetch_arrow <- function(res) {
 # Fetches the next chunk of rows of a result as one Arrow array (nanoarrow),
 # for dbFetchArrowChunk().
 # DBI leaves the size of a chunk to the implementation:
-# Kazam asks the client for up to `n` rows, as a client library
-# fetches a batch of rows per round trip.
+# the glue asks the client of either engine for up to `n` rows,
+# as a client library fetches a batch of rows per round trip.
 # Once all rows have been fetched, the chunk has zero rows,
-# but still the columns and types of the result.
+# but still the columns and types of the result:
+# the types come from the client's column metadata, not from the rows,
+# so every chunk has the same schema.
 glue_fetch_arrow_chunk <- function(res, n = glue_arrow_chunk_size) {
-  glue_skip_if_duckdb(res@connection@state, "dbFetchArrowChunk()")
   glue_arrow_array(res, n)
 }
 

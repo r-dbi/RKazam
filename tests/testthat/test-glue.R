@@ -1146,3 +1146,35 @@ test_that("glue_bigint() for Arrow keeps integer64 and limits doubles to int64",
   y <- bit64::as.integer64(c("9007199254740993", NA))
   expect_identical(glue_bigint(y, "arrow"), y)
 })
+
+test_that("glue_fetch_arrow_chunk() on duckdb keeps the schema of an all-NULL chunk", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(
+    con,
+    paste(
+      "SELECT * FROM (VALUES (1, NULL), (2, NULL), (3, CAST(X'01' AS BLOB)))",
+      "AS t(a, b) ORDER BY a"
+    )
+  )
+  formats <- function(array) {
+    schema <- nanoarrow::infer_nanoarrow_schema(array)
+    vapply(schema$children, function(x) x$format, character(1))
+  }
+  # The first chunk has only NULLs in b, the second a value:
+  # both get the Arrow type of the BLOB column.
+  chunk <- glue_fetch_arrow_chunk(res, 2)
+  expect_identical(as.data.frame(chunk)$a, 1:2)
+  expect_identical(formats(chunk), c(a = "i", b = "z"))
+  expect_false(DBI::dbHasCompleted(res))
+  chunk <- glue_fetch_arrow_chunk(res, 2)
+  expect_identical(as.data.frame(chunk)$a, 3L)
+  expect_identical(formats(chunk), c(a = "i", b = "z"))
+  expect_true(DBI::dbHasCompleted(res))
+  chunk <- glue_fetch_arrow_chunk(res, 2)
+  expect_identical(chunk$length, 0L)
+  expect_identical(formats(chunk), c(a = "i", b = "z"))
+  DBI::dbClearResult(res)
+})

@@ -92,10 +92,6 @@ make_duckdb_context <- function() {
       # about a possible loss of precision, as for the Kazam context
       "arrow_write_table_arrow_roundtrip_timestamp_extended",
       "arrow_append_table_arrow_roundtrip_timestamp_extended",
-      # TODO: Remove when dbFetchArrowChunk() is converted to duckdb.
-      # This test skips there with a result open on the shared connection,
-      # so the next test's query warns "Closing the previous result set".
-      "arrow_send_query_schema_stable",
       NULL
     )
   )
