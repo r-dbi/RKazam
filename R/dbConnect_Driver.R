@@ -1,7 +1,8 @@
 #' @rdname DBI
 #' @inheritParams DBI::dbConnect
 #' @param dbname The name of the database.
-#'   Connections to the same name share the same database.
+#'   Connections to the same name with the same `engine` share the same database,
+#'   which lives in memory as long as the R process.
 #'   The default, `":memory:"`, gives each connection a private database of its own.
 #' @param bigint How to return 64-bit integers:
 #'   `"numeric"` (the default), which warns for values of 2^53 or more
@@ -9,16 +10,24 @@
 #'   `"integer"`, which gives `NA` without a warning for values
 #'   beyond the 32-bit range, as the DBI specification asks;
 #'   `"integer64"` (needs the bit64 package); or `"character"`.
-#' @param engine The engine that runs the queries:
-#'   `"kazam"` (the default), the home-grown Kazam client and server,
-#'   or `"duckdb"`, which wraps the duckdb package behind the same client API
-#'   (needs the duckdb package).
-#'   Not all DBI methods support `"duckdb"` yet.
+#' @param engine The engine that runs the queries, behind the same DBI methods:
+#'   - `"duckdb"` (the default) wraps the duckdb package,
+#'     an embedded database, behind the API of the Kazam client
+#'     (`R/duckdb.R`).
+#'     This is what a real back end does: it binds a native database library.
+#'   - `"kazam"` uses the home-grown Kazam client and server written in R
+#'     (`R/kazam-client.R` and `R/kazam-server.R`).
+#'     It supports only the SQL that the DBItest suite needs,
+#'     and stores BIGINT values as doubles, exact only up to 2^53.
+#'     It is kept to show how a client talks to a server.
+#'
+#'   With either engine, `dbname` names a database in memory,
+#'   shared by the connections of the R process that use the same name and engine.
 #' @usage NULL
 dbConnect_KazamDriver <- function(
     drv, dbname = ":memory:", ...,
     bigint = c("numeric", "integer", "integer64", "character"),
-    engine = c("kazam", "duckdb")) {
+    engine = c("duckdb", "kazam")) {
   if (!is.character(dbname) || length(dbname) != 1 || is.na(dbname)) {
     stop("`dbname` must be a single string.", call. = FALSE)
   }
@@ -58,9 +67,6 @@ dbConnect_KazamDriver <- function(
       ".",
       call. = FALSE
     )
-  }
-  if (engine == "duckdb" && !requireNamespace("duckdb", quietly = TRUE)) {
-    stop("`engine = \"duckdb\"` needs the duckdb package.", call. = FALSE)
   }
   KazamConnection(dbname, glue_connect(dbname, bigint, engine))
 }

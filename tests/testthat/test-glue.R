@@ -30,7 +30,7 @@ test_that("R types map to Kazam SQL types", {
 })
 
 test_that("a connection maps R types like the driver", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   expect_identical(DBI::dbDataType(con, 1L), "INTEGER")
   expect_identical(
     DBI::dbDataType(con, data.frame(a = 1L, b = "x")),
@@ -62,26 +62,26 @@ test_that("each new connection object gets its own state", {
 })
 
 test_that("connecting opens a client connection and keeps it in the state", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   expect_identical(con@dbname, ":memory:")
   expect_s3_class(con@state$client, "kazam_connection")
 
-  con2 <- DBI::dbConnect(Kazam())
+  con2 <- DBI::dbConnect(Kazam(), engine = "kazam")
   expect_false(identical(con@state, con2@state))
 
-  expect_error(DBI::dbConnect(Kazam(), dbname = 1), "dbname")
-  expect_output(print(DBI::dbConnect(Kazam(), dbname = "test-show")), "test-show")
+  expect_error(DBI::dbConnect(Kazam(), engine = "kazam", dbname = 1), "dbname")
+  expect_output(print(DBI::dbConnect(Kazam(), engine = "kazam", dbname = "test-show")), "test-show")
 })
 
 test_that("a connection is valid while its client handle is open", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   expect_true(DBI::dbIsValid(con))
   expect_false(DBI::dbIsValid(new("KazamConnection")))
   expect_false(DBI::dbIsValid(unserialize(serialize(con, NULL))))
 })
 
 test_that("disconnecting closes the client handle and forgets it", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   client <- con@state$client
   glue_disconnect(con)
   expect_null(con@state$client)
@@ -92,7 +92,7 @@ test_that("disconnecting closes the client handle and forgets it", {
 })
 
 test_that("connection info reports the server version and the database name", {
-  con <- DBI::dbConnect(Kazam(), dbname = "test-info")
+  con <- DBI::dbConnect(Kazam(), engine = "kazam", dbname = "test-info")
   info <- DBI::dbGetInfo(con)
   expect_identical(
     info$db.version,
@@ -120,7 +120,7 @@ test_that("connection info for the duckdb engine comes from duckdb", {
   expect_error(DBI::dbGetInfo(con), "closed")
 })
 test_that("sending a query keeps the executed statement in the result's state", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   res <- DBI::dbSendQuery(con, "SELECT 1.5 AS a")
   expect_s4_class(res, "KazamResult")
   expect_s3_class(res@state$statement, "kazam_statement")
@@ -139,14 +139,14 @@ test_that("sending a query keeps the executed statement in the result's state", 
 })
 
 test_that("a statement with placeholders waits for values before executing", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   res <- DBI::dbSendQuery(con, "SELECT ? AS a")
   expect_null(res@state$statement$columns)
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
 
 test_that("only one result can be open per connection", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   res1 <- DBI::dbSendQuery(con, "SELECT 1")
   expect_warning(res2 <- DBI::dbSendQuery(con, "SELECT 2"), "previous result")
   expect_null(res1@state$statement)
@@ -183,7 +183,7 @@ test_that("the duckdb engine sends queries and statements through duckdb_client_
 })
 
 test_that("dbFetch() returns data frames of the types DBI asks for", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   res <- DBI::dbSendQuery(
     con,
     paste(
@@ -290,7 +290,7 @@ test_that("the duckdb engine returns 64-bit integers exactly, as `bigint` asks",
 })
 
 test_that("dbFetch() fetches partially and checks `n`", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   res <- DBI::dbSendQuery(
     con,
     "SELECT 1 AS a UNION ALL SELECT 2 UNION ALL SELECT 3"
@@ -305,7 +305,7 @@ test_that("dbFetch() fetches partially and checks `n`", {
 
 test_that("the `bigint` argument decides how 64-bit integers are returned", {
   fetch_bigint <- function(bigint, sql = "SELECT 10000000000 AS a") {
-    con <- DBI::dbConnect(Kazam(), bigint = bigint)
+    con <- DBI::dbConnect(Kazam(), engine = "kazam", bigint = bigint)
     res <- DBI::dbSendQuery(con, sql)
     on.exit(suppressWarnings(DBI::dbDisconnect(con)))
     DBI::dbFetch(res)$a
@@ -330,13 +330,13 @@ test_that("the `bigint` argument decides how 64-bit integers are returned", {
     fetch_bigint("numeric", "SELECT 9007199254740992 AS a"),
     "2\\^53"
   )
-  expect_error(DBI::dbConnect(Kazam(), bigint = "nope"), "must be one of")
+  expect_error(DBI::dbConnect(Kazam(), engine = "kazam", bigint = "nope"), "must be one of")
   expect_error(
-    DBI::dbConnect(Kazam(), bigint = NA_character_),
+    DBI::dbConnect(Kazam(), engine = "kazam", bigint = NA_character_),
     "must be one of"
   )
   expect_error(
-    DBI::dbConnect(Kazam(), bigint = c("numeric", "integer")),
+    DBI::dbConnect(Kazam(), engine = "kazam", bigint = c("numeric", "integer")),
     "must be one of"
   )
 
@@ -345,13 +345,13 @@ test_that("the `bigint` argument decides how 64-bit integers are returned", {
 })
 
 test_that("an out-of-range placeholder is an error, not a crash", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   expect_error(DBI::dbSendQuery(con, "SELECT $99999999999"), "parameter number")
   DBI::dbDisconnect(con)
 })
 
 test_that("dbClearResult() frees the statement on the server, once", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
   id <- res@state$statement$id
@@ -374,7 +374,7 @@ test_that("dbClearResult() frees the statement on the server, once", {
 })
 
 test_that("clearing a result that was replaced leaves the open one alone", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res1 <- DBI::dbSendQuery(con, "SELECT 1 AS a")
   expect_warning(res2 <- DBI::dbSendQuery(con, "SELECT 2 AS a"), "previous")
@@ -385,7 +385,7 @@ test_that("clearing a result that was replaced leaves the open one alone", {
 })
 
 test_that("dbHasCompleted() follows fetching and fails once cleared", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(con, "SELECT 1 AS a UNION ALL SELECT 2")
   expect_false(DBI::dbHasCompleted(res))
@@ -399,7 +399,7 @@ test_that("dbHasCompleted() follows fetching and fails once cleared", {
 })
 
 test_that("dbIsValid() is TRUE for an open result, FALSE once cleared or closed", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
   expect_true(DBI::dbIsValid(res))
   DBI::dbClearResult(res)
@@ -415,7 +415,7 @@ test_that("dbIsValid() is TRUE for an open result, FALSE once cleared or closed"
 })
 
 test_that("dbGetStatement() returns the SQL text and fails once cleared", {
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
   expect_identical(DBI::dbGetStatement(res), "SELECT 1 AS a")
@@ -424,7 +424,7 @@ test_that("dbGetStatement() returns the SQL text and fails once cleared", {
 })
 
 test_that("glue_column_info() names the R classes that dbFetch() returns", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   res <- dbSendQuery(
     con,
     paste(
@@ -450,7 +450,7 @@ test_that("glue_column_class() follows the `bigint` argument", {
 })
 
 test_that("glue_row_count() counts fetched rows until the result is cleared", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   res <- dbSendQuery(con, "SELECT 1 AS a UNION ALL SELECT 2")
   expect_identical(glue_row_count(res), 0L)
@@ -463,7 +463,7 @@ test_that("glue_row_count() counts fetched rows until the result is cleared", {
 })
 
 test_that("a statement's result has no rows, and fetching from it warns", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   res <- dbSendStatement(con, "CREATE TABLE t (a INTEGER)")
   expect_true(dbHasCompleted(res))
@@ -481,7 +481,7 @@ test_that("a statement's result has no rows, and fetching from it warns", {
 })
 
 test_that("tables created by statements are read back with their types", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   run <- function(sql) dbClearResult(dbSendStatement(con, sql))
   run("CREATE TABLE t (a DOUBLE, b VARCHAR, d DATE, l BOOLEAN, i INTEGER)")
@@ -503,7 +503,7 @@ test_that("tables created by statements are read back with their types", {
 })
 
 test_that("glue_rows_affected() reports changed rows until the result is cleared", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   res <- dbSendStatement(
     con,
@@ -548,7 +548,7 @@ test_that("glue_param() converts R vectors to typed values in server storage", {
 })
 
 test_that("dbBind() checks params, and binding again starts over", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   res <- dbSendQuery(con, "SELECT ? AS a, ? AS b")
   expect_error(dbBind(res, sum), "must be a list")
@@ -572,7 +572,7 @@ test_that("dbBind() checks params, and binding again starts over", {
 })
 
 test_that("params = binds right away, also for statements", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   dbExecute(con, "CREATE TABLE t (a INTEGER, b DATE)")
   expect_identical(
@@ -593,7 +593,7 @@ test_that("params = binds right away, also for statements", {
 })
 
 test_that("logical values compare with numbers as 0 and 1", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   expect_identical(
     dbGetQuery(
@@ -606,7 +606,7 @@ test_that("logical values compare with numbers as 0 and 1", {
 })
 
 test_that("dbListTables() lists tables, also temporary ones", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   expect_identical(dbListTables(con), character())
   dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
@@ -618,7 +618,7 @@ test_that("dbListTables() lists tables, also temporary ones", {
 })
 
 test_that("dbListObjects() lists tables as Ids, none of them a prefix", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   objects <- dbListObjects(con)
   expect_identical(names(objects), c("table", "is_prefix"))
@@ -642,7 +642,7 @@ test_that("dbListObjects() lists tables as Ids, none of them a prefix", {
 })
 
 test_that("dbExistsTable() accepts plain, quoted, and Id names", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   expect_false(dbExistsTable(con, "My Table"))
   dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
@@ -658,7 +658,7 @@ test_that("dbExistsTable() accepts plain, quoted, and Id names", {
 })
 
 test_that("dbRemoveTable() validates its options", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   dbExecute(con, "CREATE TABLE t (a INTEGER)")
   expect_error(dbRemoveTable(con, "t", temporary = NA), "`temporary`")
@@ -671,7 +671,7 @@ test_that("dbRemoveTable() validates its options", {
 })
 
 test_that("dbWriteTable(append = TRUE) creates a missing table", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   dbWriteTable(con, "t", data.frame(a = 1:2), append = TRUE)
   dbWriteTable(con, "t", data.frame(a = 3L), append = TRUE)
@@ -679,7 +679,7 @@ test_that("dbWriteTable(append = TRUE) creates a missing table", {
 })
 
 test_that("dbListFields() lists columns in order for all name forms", {
-  con <- dbConnect(Kazam())
+  con <- dbConnect(Kazam(), engine = "kazam")
   on.exit(dbDisconnect(con))
   dbExecute(con, "CREATE TABLE \"My Table\" (b INTEGER, \"A b\" VARCHAR)")
   expect_identical(dbListFields(con, "My Table"), c("b", "A b"))
@@ -697,8 +697,8 @@ test_that("dbListFields() lists columns in order for all name forms", {
 })
 
 test_that("dbBegin() starts a transaction that others don't see", {
-  con <- dbConnect(Kazam(), dbname = "kazam-test-dbBegin")
-  other <- dbConnect(Kazam(), dbname = "kazam-test-dbBegin")
+  con <- dbConnect(Kazam(), engine = "kazam", dbname = "kazam-test-dbBegin")
+  other <- dbConnect(Kazam(), engine = "kazam", dbname = "kazam-test-dbBegin")
   on.exit({
     if (dbIsValid(con)) dbDisconnect(con)
     dbRemoveTable(other, "t", fail_if_missing = FALSE)
@@ -716,8 +716,8 @@ test_that("dbBegin() starts a transaction that others don't see", {
 })
 
 test_that("dbCommit() makes the transaction's changes visible to others", {
-  con <- dbConnect(Kazam(), dbname = "kazam-test-dbCommit")
-  other <- dbConnect(Kazam(), dbname = "kazam-test-dbCommit")
+  con <- dbConnect(Kazam(), engine = "kazam", dbname = "kazam-test-dbCommit")
+  other <- dbConnect(Kazam(), engine = "kazam", dbname = "kazam-test-dbCommit")
   on.exit({
     if (dbIsValid(con)) {
       dbDisconnect(con)
@@ -738,7 +738,7 @@ test_that("dbCommit() makes the transaction's changes visible to others", {
 })
 
 test_that("dbRollback() discards the transaction's changes", {
-  con <- dbConnect(Kazam(), dbname = "kazam-test-dbRollback")
+  con <- dbConnect(Kazam(), engine = "kazam", dbname = "kazam-test-dbRollback")
   on.exit({
     if (dbIsValid(con)) {
       dbDisconnect(con)
@@ -767,7 +767,7 @@ test_that("dbRollback() discards the transaction's changes", {
 test_that("dbSendQueryArrow() runs the query like dbSendQuery(), in its own result state", {
   # DBI's Arrow generics need nanoarrow, which is only suggested.
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
   expect_s4_class(res, "KazamResultArrow")
@@ -795,7 +795,7 @@ test_that("dbSendQueryArrow() runs the query like dbSendQuery(), in its own resu
 
 test_that("dbFetchArrow() returns all remaining rows as an Arrow stream", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(
     con,
@@ -830,7 +830,7 @@ test_that("dbFetchArrow() returns all remaining rows as an Arrow stream", {
 
 test_that("dbFetchArrow() takes Arrow types from the column types, not the data", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   DBI::dbExecute(con, "CREATE TABLE t (b BLOB, i BIGINT)")
   formats <- function(stream) {
@@ -854,7 +854,7 @@ test_that("dbFetchArrow() takes Arrow types from the column types, not the data"
 
 test_that("dbFetchArrow() turns BIGINT values outside the int64 range into NA", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   DBI::dbExecute(con, "CREATE TABLE t (i BIGINT)")
   DBI::dbAppendTable(con, "t", data.frame(i = c(1, -2^63, 2^63, -2^64)))
@@ -865,7 +865,7 @@ test_that("dbFetchArrow() turns BIGINT values outside the int64 range into NA", 
 
 test_that("dbFetchArrowChunk() returns the next chunk as an Arrow array", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(
     con,
@@ -892,7 +892,7 @@ test_that("dbFetchArrowChunk() returns the next chunk as an Arrow array", {
 
 test_that("dbIsValid() on an Arrow result is TRUE until it is cleared", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
   expect_true(DBI::dbIsValid(res))
@@ -909,7 +909,7 @@ test_that("dbIsValid() on an Arrow result is TRUE until it is cleared", {
 
 test_that("dbHasCompleted() on an Arrow result turns TRUE once all rows are fetched", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
   expect_false(DBI::dbHasCompleted(res))
@@ -921,7 +921,7 @@ test_that("dbHasCompleted() on an Arrow result turns TRUE once all rows are fetc
 
 test_that("dbGetStatement() on an Arrow result returns the SQL until it is cleared", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
   expect_identical(DBI::dbGetStatement(res), "SELECT 1 AS a")
@@ -931,7 +931,7 @@ test_that("dbGetStatement() on an Arrow result returns the SQL until it is clear
 
 test_that("dbGetRowCount() on an Arrow result counts the rows fetched as Arrow", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a UNION ALL SELECT 2 AS a")
   expect_identical(DBI::dbGetRowCount(res), 0L)
@@ -945,7 +945,7 @@ test_that("dbGetRowCount() on an Arrow result counts the rows fetched as Arrow",
 
 test_that("dbGetRowsAffected() on an Arrow result is zero for a query", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
   expect_identical(DBI::dbGetRowsAffected(res), 0L)
@@ -957,7 +957,7 @@ test_that("dbGetRowsAffected() on an Arrow result is zero for a query", {
 
 test_that("dbGetInfo() on an Arrow result describes the result", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
   expect_identical(
@@ -979,7 +979,7 @@ test_that("dbGetInfo() on an Arrow result describes the result", {
 
 test_that("dbBind() on an Arrow result binds data frame parameters", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a")
   expect_identical(DBI::dbBind(res, list(1:2)), res)
@@ -992,7 +992,7 @@ test_that("dbBind() on an Arrow result binds data frame parameters", {
 
 test_that("dbBindArrow() on an Arrow result binds an Arrow stream", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a, ? AS b")
   params <- structure(data.frame(1:2, c("x", "y")), names = c("", ""))
@@ -1010,7 +1010,7 @@ test_that("dbBindArrow() on an Arrow result binds an Arrow stream", {
 })
 test_that("dbBindArrow() binds all batches of a stream, or none", {
   skip_if_not_installed("nanoarrow")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a")
   batch <- function(x) {
@@ -1030,7 +1030,7 @@ test_that("dbBindArrow() binds all batches of a stream, or none", {
 test_that("dbBindArrow() binds dates, timestamps, and blobs with NA", {
   skip_if_not_installed("nanoarrow")
   skip_if_not_installed("blob")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT ? AS d, ? AS ts, ? AS b")
   values <- data.frame(
@@ -1051,7 +1051,7 @@ test_that("dbBindArrow() binds dates, timestamps, and blobs with NA", {
 test_that("dbBindArrow() binds 64-bit integers as BIGINT", {
   skip_if_not_installed("nanoarrow")
   skip_if_not_installed("bit64")
-  con <- DBI::dbConnect(Kazam())
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a")
   params <- structure(data.frame(bit64::as.integer64(c(1, NA))), names = "")
@@ -1109,10 +1109,13 @@ test_that("binding 64-bit integers beyond 2^53 warns once on the Kazam engine", 
   DBI::dbClearResult(res)
 })
 
-test_that("dbConnect() chooses the engine, Kazam by default", {
+test_that("dbConnect() chooses the engine, duckdb by default", {
   con <- DBI::dbConnect(Kazam())
   on.exit(DBI::dbDisconnect(con))
-  expect_identical(con@state$engine, "kazam")
+  expect_identical(con@state$engine, "duckdb")
+  con2 <- DBI::dbConnect(Kazam(), engine = "kazam")
+  on.exit(DBI::dbDisconnect(con2), add = TRUE)
+  expect_identical(con2@state$engine, "kazam")
 
   expect_error(
     DBI::dbConnect(Kazam(), engine = "sqlite"),

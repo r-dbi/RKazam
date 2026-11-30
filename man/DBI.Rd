@@ -155,7 +155,7 @@
   dbname = ":memory:",
   ...,
   bigint = c("numeric", "integer", "integer64", "character"),
-  engine = c("kazam", "duckdb")
+  engine = c("duckdb", "kazam")
 )
 
 \S4method{dbDataType}{KazamConnection,ANY}(dbObj, obj, ...)
@@ -267,7 +267,8 @@ For \code{dbBindArrow()}, values as a nanoarrow stream, with one column per quer
 or an existing \link[DBI:DBIConnection-class]{DBI::DBIConnection} object (in order to clone an existing connection).}
 
 \item{dbname}{The name of the database.
-Connections to the same name share the same database.
+Connections to the same name with the same \code{engine} share the same database,
+which lives in memory as long as the R process.
 The default, \code{":memory:"}, gives each connection a private database of its own.}
 
 \item{bigint}{How to return 64-bit integers:
@@ -277,11 +278,21 @@ in absolute value, because doubles are not exact beyond that;
 beyond the 32-bit range, as the DBI specification asks;
 \code{"integer64"} (needs the bit64 package); or \code{"character"}.}
 
-\item{engine}{The engine that runs the queries:
-\code{"kazam"} (the default), the home-grown Kazam client and server,
-or \code{"duckdb"}, which wraps the duckdb package behind the same client API
-(needs the duckdb package).
-Not all DBI methods support \code{"duckdb"} yet.}
+\item{engine}{The engine that runs the queries, behind the same DBI methods:
+\itemize{
+\item \code{"duckdb"} (the default) wraps the duckdb package,
+an embedded database, behind the API of the Kazam client
+(\code{R/duckdb.R}).
+This is what a real back end does: it binds a native database library.
+\item \code{"kazam"} uses the home-grown Kazam client and server written in R
+(\code{R/kazam-client.R} and \code{R/kazam-server.R}).
+It supports only the SQL that the DBItest suite needs,
+and stores BIGINT values as doubles, exact only up to 2^53.
+It is kept to show how a client talks to a server.
+}
+
+With either engine, \code{dbname} names a database in memory,
+shared by the connections of the R process that use the same name and engine.}
 
 \item{dbObj}{A object inheriting from \link[DBI:DBIDriver-class]{DBI::DBIDriver}
 or \link[DBI:DBIConnection-class]{DBI::DBIConnection}}

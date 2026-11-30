@@ -15,13 +15,13 @@ Depends:
     R (>= 3.0.0)
 Imports: 
     DBI (>= 1.2.0),
+    duckdb,
     methods
 Suggests: 
     bit64,
     blob,
     covr,
     DBItest (>= 1.8.2),
-    duckdb,
     knitr,
     nanoarrow,
     rmarkdown,
