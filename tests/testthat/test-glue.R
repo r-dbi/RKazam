@@ -734,3 +734,15 @@ test_that("dbIsValid() on an Arrow result is TRUE until it is cleared", {
   expect_true(DBI::dbIsValid(res2))
   DBI::dbClearResult(res2)
 })
+
+test_that("dbHasCompleted() on an Arrow result turns TRUE once all rows are fetched", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_false(DBI::dbHasCompleted(res))
+  DBI::dbFetchArrowChunk(res)
+  expect_true(DBI::dbHasCompleted(res))
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbHasCompleted(res), "cleared")
+})
