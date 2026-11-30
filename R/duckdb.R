@@ -123,6 +123,13 @@ duckdb_client_disconnect <- function(con) {
   invisible(con)
 }
 
+# Like kazam_client_version(), the client reports its own version
+# without a connection: the version of the duckdb package,
+# which bundles the duckdb library it wraps.
+duckdb_client_version <- function() {
+  as.character(utils::packageVersion("duckdb"))
+}
+
 # Like kazam_client_server_version(), reports the version of the database
 # that a connection talks to: the version of the duckdb library.
 duckdb_client_server_version <- function(con) {

@@ -1,3 +1,11 @@
+test_that("duckdb_client_version() reports the version of the duckdb package", {
+  expect_identical(
+    duckdb_client_version(),
+    as.character(utils::packageVersion("duckdb"))
+  )
+  expect_identical(glue_call(list(engine = "duckdb"), "version"), duckdb_client_version())
+})
+
 test_that("duckdb_client_connect() gives :memory: a private database", {
   con1 <- duckdb_client_connect(":memory:")
   con2 <- duckdb_client_connect(":memory:")

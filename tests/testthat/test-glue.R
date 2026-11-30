@@ -3,10 +3,10 @@ test_that("a driver is always valid", {
   expect_true(DBI::dbIsValid(Kazam()))
 })
 
-test_that("driver info reports the package and client versions", {
+test_that("driver info reports the package version and that of the default engine's client", {
   info <- glue_driver_info(Kazam())
   expect_equal(info$driver.version, utils::packageVersion("RKazam"))
-  expect_equal(info$client.version, package_version(kazam_client_version()))
+  expect_equal(info$client.version, utils::packageVersion("duckdb"))
   expect_identical(DBI::dbGetInfo(Kazam()), info)
 })
 

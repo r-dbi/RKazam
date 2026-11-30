@@ -22,10 +22,12 @@ glue_driver_is_valid <- function(drv) {
 # DBI asks for the version of the back-end package and of the client library.
 # The package version comes from R, the client reports its own version,
 # and both are returned as package_version objects so that they can be compared.
+# A driver has no engine: it reports the client of the default engine, duckdb,
+# as a connection with the default `engine` would use it.
 glue_driver_info <- function(drv) {
   list(
     driver.version = utils::packageVersion(utils::packageName()),
-    client.version = package_version(kazam_client_version())
+    client.version = package_version(duckdb_client_version())
   )
 }
 
