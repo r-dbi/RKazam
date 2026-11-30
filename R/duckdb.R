@@ -309,7 +309,7 @@ duckdb_client_fetch <- function(stmt, n) {
   if (is.null(stmt$result)) {
     stop("The statement has been finalized.", call. = FALSE)
   }
-  rows <- DBI::dbFetch(stmt$result, n = n)
+  rows <- duckdb_client_rethrow(DBI::dbFetch(stmt$result, n = n))
   # duckdb knows that a result without rows is complete before any fetch,
   # the Kazam client only learns it from a fetch: asking after the fetch
   # gives the same answer for both.
@@ -325,9 +325,10 @@ duckdb_client_fetch <- function(stmt, n) {
 
 # A column as duckdb converted it, in the storage that the Kazam client uses
 # for its type, see kazam_server_types, with one exception:
-# BIGINT stays a 64-bit integer (integer64 from the bit64 package),
+# BIGINT stays a 64-bit integer (integer64 from the bit64 package)
+# if bit64 is installed, see duckdb_client_bigint(),
 # because a double is exact only up to 2^53;
-# the glue converts it as the `bigint` argument of dbConnect() asks.
+# the glue converts either as the `bigint` argument of dbConnect() asks.
 # duckdb returns an ENUM as a factor, which becomes VARCHAR.
 duckdb_client_column_value <- function(type, x) {
   switch(

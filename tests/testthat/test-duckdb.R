@@ -311,4 +311,6 @@ test_that("duckdb_client_fetch() completes a result without rows only when fetch
 test_that("duckdb_client_column_value() turns factors into strings", {
   expect_identical(duckdb_client_column_value("VARCHAR", factor("a")), "a")
   expect_identical(duckdb_client_column_value("INTEGER", 1L), 1L)
+  # BIGINT is a double without bit64; the glue converts both.
+  expect_identical(duckdb_client_column_value("BIGINT", 1e10), 1e10)
 })
