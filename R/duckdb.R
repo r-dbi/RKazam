@@ -337,6 +337,16 @@ duckdb_client_fetch <- function(stmt, n) {
   )
 }
 
+# Like kazam_client_has_completed(), reports whether the last row has been sent,
+# from what the last fetch stored (see duckdb_client_fetch()),
+# so the answer is FALSE until a fetch reaches the end, as for the Kazam client.
+duckdb_client_has_completed <- function(stmt) {
+  if (is.null(stmt$result)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  stmt$completed
+}
+
 # A column as duckdb converted it, in the storage that the Kazam client uses
 # for its type, see kazam_server_types, with one exception:
 # BIGINT stays a 64-bit integer (integer64 from the bit64 package)

@@ -369,6 +369,45 @@ test_that("duckdb_client_fetch() completes a result without rows only when fetch
   duckdb_client_finalize(stmt)
 })
 
+test_that("duckdb_client_has_completed() turns TRUE once a fetch reaches the end", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(con, "SELECT * FROM range(3)")
+  duckdb_client_execute(stmt)
+  expect_false(duckdb_client_has_completed(stmt))
+  duckdb_client_fetch(stmt, 2)
+  expect_false(duckdb_client_has_completed(stmt))
+  duckdb_client_fetch(stmt, -1)
+  expect_true(duckdb_client_has_completed(stmt))
+  duckdb_client_finalize(stmt)
+  expect_error(duckdb_client_has_completed(stmt), "finalized")
+
+  # A statement without a result set is complete right after executing.
+  stmt <- duckdb_client_prepare(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  duckdb_client_execute(stmt)
+  expect_true(duckdb_client_has_completed(stmt))
+  duckdb_client_finalize(stmt)
+})
+
+test_that("dbHasCompleted() follows fetching on a duckdb result", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(con, "SELECT * FROM range(3)")
+  expect_false(DBI::dbHasCompleted(res))
+  DBI::dbFetch(res, n = 2)
+  expect_false(DBI::dbHasCompleted(res))
+  DBI::dbFetch(res)
+  expect_true(DBI::dbHasCompleted(res))
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbHasCompleted(res), "cleared")
+
+  res <- DBI::dbSendStatement(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  expect_true(DBI::dbHasCompleted(res))
+  DBI::dbClearResult(res)
+})
+
 test_that("duckdb_client_column_value() turns factors into strings", {
   expect_identical(duckdb_client_column_value("VARCHAR", factor("a")), "a")
   expect_identical(duckdb_client_column_value("INTEGER", 1L), 1L)

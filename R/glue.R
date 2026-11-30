@@ -619,12 +619,11 @@ glue_bigint <- function(x, bigint) {
 # Whether all rows of a result have been fetched.
 # Like dbFetch(), this needs a result that has not been cleared.
 glue_has_completed <- function(res) {
-  glue_skip_if_duckdb(res@connection@state, "dbHasCompleted()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
   }
-  kazam_client_has_completed(stmt)
+  glue_call(res@connection@state, "has_completed", stmt)
 }
 
 # The row count of a result is the number of rows fetched from it so far,
