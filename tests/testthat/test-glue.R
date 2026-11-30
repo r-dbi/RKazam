@@ -1072,6 +1072,43 @@ test_that("dbBindArrow() binds 64-bit integers as BIGINT", {
   )
   DBI::dbClearResult(res)
 })
+
+test_that("binding 64-bit integers beyond 2^53 warns once on the Kazam engine", {
+  skip_if_not_installed("bit64")
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam(), engine = "kazam")
+  on.exit(DBI::dbDisconnect(con))
+  collect_warnings <- function(code) {
+    messages <- character()
+    withCallingHandlers(
+      code,
+      warning = function(w) {
+        messages <<- c(messages, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    messages
+  }
+  big <- structure(
+    data.frame(bit64::as.integer64("9007199254740993")),
+    names = ""
+  )
+  expected <- "Values of 64-bit integers beyond 2^53 may be inexact."
+
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a")
+  expect_identical(
+    collect_warnings(
+      DBI::dbBindArrow(res, nanoarrow::as_nanoarrow_array_stream(big))
+    ),
+    expected
+  )
+  DBI::dbClearResult(res)
+
+  res <- DBI::dbSendQuery(con, "SELECT ? AS a")
+  expect_identical(collect_warnings(DBI::dbBind(res, unname(as.list(big)))), expected)
+  DBI::dbClearResult(res)
+})
+
 test_that("dbConnect() chooses the engine, Kazam by default", {
   con <- DBI::dbConnect(Kazam())
   on.exit(DBI::dbDisconnect(con))

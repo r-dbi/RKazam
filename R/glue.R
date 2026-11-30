@@ -335,21 +335,6 @@ glue_bind_arrow <- function(res, params) {
   }
   values <- as.list(nanoarrow::convert_array_stream(stream, to = ptype))
 
-  # The Kazam server stores BIGINT as a double, exact only up to 2^53,
-  # see glue_bigint(): beyond that, the value it stores may differ from the one sent.
-  # duckdb stores 64-bit integers, and the duckdb client binds integer64 exactly,
-  # see glue_param().
-  is_inexact <- identical(res@connection@state$engine, "kazam")
-  for (x in values[is_int64 & is_inexact]) {
-    if (any(abs(x) >= 2^53, na.rm = TRUE)) {
-      warning(
-        "Values of 64-bit integers beyond 2^53 may be inexact.",
-        call. = FALSE
-      )
-      break
-    }
-  }
-
   if (all(names(values) == "")) {
     names(values) <- NULL
   }
@@ -402,6 +387,24 @@ glue_bind_statement <- function(state, stmt, params) {
     stop("All elements of `params` must have the same length.", call. = FALSE)
   }
 
+  # The Kazam server stores BIGINT as a double, exact only up to 2^53,
+  # see glue_bigint(): beyond that, the value it stores may differ from the one sent.
+  # This one warning covers dbBind() and dbBindArrow();
+  # the Kazam client converts integer64 to double without bit64's own warning.
+  # duckdb stores 64-bit integers, and the duckdb client binds integer64 exactly,
+  # see glue_param().
+  if (identical(state$engine, "kazam")) {
+    for (x in params) {
+      if (inherits(x, "integer64") && any(abs(x) >= 2^53, na.rm = TRUE)) {
+        warning(
+          "Values of 64-bit integers beyond 2^53 may be inexact.",
+          call. = FALSE
+        )
+        break
+      }
+    }
+  }
+
   # Kazam has no type for factors: like dbAppendTable(), DBI asks
   # to bind them as text, with a warning.
   is_factor <- vapply(params, is.factor, logical(1))
@@ -416,7 +419,7 @@ glue_bind_statement <- function(state, stmt, params) {
 # Converts an R vector to a typed value for the client:
 # its Kazam type, as dbDataType() maps it (see glue_data_type()),
 # and its values in the storage the server uses for that type
-# (see kazam_server_types), without any R classes.
+# (see kazam_server_types), without any R classes except integer64 for BIGINT.
 # Dates are days and timestamps seconds since 1970-01-01 UTC,
 # whatever the time zone they are displayed in;
 # times of day are seconds since midnight, whatever their units.

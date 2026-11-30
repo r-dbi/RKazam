@@ -236,10 +236,12 @@ kazam_client_bind <- function(stmt, params) {
     stop("The statement has been finalized.", call. = FALSE)
   }
   # The server stores BIGINT as a double; 64-bit integers from the bit64 package
-  # are converted here, exactly up to 2^53 (bit64 warns about the others).
+  # are converted here, exactly up to 2^53.
+  # bit64 warns about the others, but the glue already warned once for them
+  # (glue_bind_statement()): a second warning for the same values would only be noise.
   params <- lapply(params, function(param) {
     if (inherits(param$value, "integer64")) {
-      param$value <- as.double(param$value)
+      param$value <- suppressWarnings(as.double(param$value))
     }
     param
   })
