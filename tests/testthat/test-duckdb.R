@@ -789,6 +789,17 @@ test_that("duckdb_client_param_value() turns server storage into R classes", {
     duckdb_client_param_value("TIME", c(45296.5, 60, 1.25, 59.9999999, NA)),
     c("12:34:56.5", "00:01:00", "00:00:01.25", "00:01:00", NA)
   )
+  # Signs and hours beyond 23 too, without the quotes.
+  for (seconds in c(-1, -3601.5, 90000)) {
+    literal <- DBI::dbQuoteLiteral(
+      DBI::ANSI(),
+      as.difftime(seconds, units = "secs")
+    )
+    expect_identical(
+      duckdb_client_param_value("TIME", seconds),
+      gsub("'", "", literal@.Data)
+    )
+  }
   expect_identical(duckdb_client_param_value("VARCHAR", "x"), "x")
   skip_if_not_installed("bit64")
   expect_identical(
@@ -895,4 +906,25 @@ test_that("dbBind() on a duckdb connection binds times wherever a TIME is expect
     params = hour
   )
   expect_true(rows$a)
+
+  # Arithmetic needs a cast, see duckdb_client_param_value().
+  expect_error(
+    DBI::dbGetQuery(con, "SELECT ? + INTERVAL 1 HOUR AS a", params = hour)
+  )
+  rows <- DBI::dbGetQuery(
+    con,
+    paste(
+      "SELECT CAST(? AS TIME) + INTERVAL 1 HOUR AS a,",
+      "epoch(CAST(? AS TIME)) AS b"
+    ),
+    params = c(hour, hour)
+  )
+  expect_equal(as.numeric(rows$a, units = "secs"), 7200)
+  expect_equal(rows$b, 3600)
+  rows <- DBI::dbGetQuery(
+    con,
+    "SELECT a + CAST(? AS INTERVAL) AS a FROM tt WHERE b = 1",
+    params = hour
+  )
+  expect_equal(as.numeric(rows$a, units = "secs"), 7200)
 })

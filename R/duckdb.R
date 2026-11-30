@@ -284,10 +284,18 @@ duckdb_client_bind <- function(stmt, params) {
 # So a time is bound as text, such as "12:34:56.5", which duckdb casts to TIME
 # wherever a TIME is expected.
 # Where nothing tells duckdb to expect a TIME, the value stays text:
-# `SELECT ?` returns a string, not a time of day, and `? = '12:34:56.5'`
-# compares strings. The text is written like the literal that DBI's
-# dbQuoteLiteral() writes for a single time, so that such a comparison
-# with a quoted time holds when the times are equal.
+# `SELECT ?` returns a string, not a time of day, as does the column of
+# `SELECT ? UNION ALL SELECT a`, and `? = '12:34:56.5'` compares strings.
+# The text is written like the literal that DBI's dbQuoteLiteral() writes
+# for a single time, so that such a comparison with a quoted time holds
+# when the times are equal.
+# Arithmetic on a time fails, because duckdb cannot choose a function
+# for text: `a + ?` for a TIME column `a`, `? + INTERVAL 1 HOUR`, `epoch(?)`.
+# Casting the placeholder tells duckdb what to expect:
+# `CAST(? AS TIME) + INTERVAL 1 HOUR`, `epoch(CAST(? AS TIME))`,
+# and `a + CAST(? AS INTERVAL)` to add a duration to a time.
+# A difftime, bound as an INTERVAL, would make these work
+# but break the comparisons and casts above, which are more common.
 # Booleans, integers, doubles, strings, and blobs (lists of raw vectors)
 # are bound as they are.
 duckdb_client_param_value <- function(type, value) {
@@ -306,14 +314,21 @@ duckdb_client_param_value <- function(type, value) {
 }
 
 # Seconds since midnight as text that duckdb casts to TIME, such as "12:34:56"
-# or "12:34:56.5": up to microseconds, the precision of duckdb's TIME,
-# without trailing zeros, as DBI's dbQuoteLiteral() writes a single time.
+# or "12:34:56.5", written as DBI's dbQuoteLiteral() writes a single time:
+# without trailing zeros, the sign in front of the hours ("-00:00:01"),
+# and hours beyond 23 as they are ("25:00:00"), which duckdb refuses as a TIME.
+# The seconds are rounded to microseconds, the precision of duckdb's TIME,
+# so 4e-07 seconds become "00:00:00" (DBI writes "00:00:00.000000"),
+# while the Kazam engine keeps such a value as it is.
 duckdb_client_time_text <- function(seconds) {
   # Rounded first, so that 59.9999999 seconds become a minute, not "60".
   seconds <- round(seconds, 6)
+  sign <- ifelse(seconds < 0, "-", "")
+  seconds <- abs(seconds)
   fraction <- sub("\\.$", "", sub("0+$", "", sprintf("%09.6f", seconds %% 60)))
   text <- sprintf(
-    "%02d:%02d:%s",
+    "%s%02d:%02d:%s",
+    sign,
     as.integer(seconds %/% 3600),
     as.integer(seconds %% 3600 %/% 60),
     fraction
