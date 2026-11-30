@@ -156,6 +156,31 @@ duckdb_client_types <- function() {
   duckdb_client_cache$types
 }
 
+# Catalog ----------------------------------------------------------------------
+
+# Like kazam_client_tables(), the names of the tables that the connection sees,
+# its temporary tables first, with their names as duckdb stores them.
+# duckdb's catalog function duckdb_tables() also lists the tables of other
+# attached databases and duckdb's internal ones, which the Kazam client
+# does not know: only temporary tables and those of the connection's own
+# database are kept.
+# Views are not tables, as for the Kazam server, which has none.
+duckdb_client_tables <- function(con) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  sql <- paste(
+    "SELECT table_name FROM duckdb_tables()",
+    "WHERE NOT internal AND (temporary OR database_name = current_database())",
+    "ORDER BY NOT temporary, table_name"
+  )
+  tables <- duckdb_client_rethrow(DBI::dbGetQuery(con$connection, sql))
+  names <- tables$table_name
+  # A temporary table hides a table of the same name (regardless of case),
+  # as in the Kazam server: the name finds the temporary one.
+  names[!duplicated(tolower(names))]
+}
+
 # Statements -------------------------------------------------------------------
 
 # Like kazam_client_prepare(), prepares a statement and returns a handle,

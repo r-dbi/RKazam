@@ -864,3 +864,39 @@ test_that("dbBind() and params = on a duckdb connection match the Kazam engine",
   expect_identical(DBI::dbBind(res, list(1:2)), res)
   DBI::dbClearResult(res)
 })
+
+test_that("duckdb_client_tables() lists temporary and own tables only", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  expect_identical(duckdb_client_tables(con), character())
+
+  DBI::dbExecute(con$connection, "CREATE TABLE \"My Table\" (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE b (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  # Neither views nor the tables of other attached databases are listed.
+  DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT 1 AS a")
+  DBI::dbExecute(con$connection, "ATTACH ':memory:' AS other")
+  DBI::dbExecute(con$connection, "CREATE TABLE other.o (a INTEGER)")
+  expect_identical(duckdb_client_tables(con), c("t", "My Table", "b"))
+
+  # A temporary table hides the table of the same name.
+  DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE B (a INTEGER)")
+  expect_identical(duckdb_client_tables(con), c("B", "t", "My Table"))
+
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_tables(con), "closed")
+})
+
+test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
+  skip_if_not_installed("duckdb")
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    expect_identical(DBI::dbListTables(con), character())
+    DBI::dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+    expect_setequal(DBI::dbListTables(con), c("My Table", "t"))
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbListTables(con), "closed")
+  }
+})
