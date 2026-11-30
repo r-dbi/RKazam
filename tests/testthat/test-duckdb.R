@@ -969,6 +969,34 @@ test_that("duckdb_client_tables() lists the tables and views that bare names fin
   expect_error(duckdb_client_tables(con), "closed")
 })
 
+test_that("duckdb_client_tables() follows the search path", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE TABLE b (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.y (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.b (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA u")
+  DBI::dbExecute(con$connection, "CREATE TABLE u.z (a INTEGER)")
+  expect_identical(duckdb_client_tables(con), "b")
+
+  # The tables of the main schema stay visible after `SET schema`,
+  # and every listed name finds a table.
+  for (setting in c("SET schema = 's'", "SET search_path = 's,main'")) {
+    DBI::dbExecute(con$connection, setting)
+    tables <- duckdb_client_tables(con)
+    expect_identical(tables, sort(c("b", "y")))
+    for (name in tables) {
+      sql <- paste(
+        "SELECT * FROM",
+        DBI::dbQuoteIdentifier(con$connection, name)
+      )
+      expect_no_error(DBI::dbGetQuery(con$connection, sql))
+    }
+  }
+})
+
 test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
   skip_if_not_installed("duckdb")
   tables <- list()
