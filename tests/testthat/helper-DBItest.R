@@ -96,18 +96,6 @@ make_duckdb_context <- function() {
       # so the next test's query warns "Closing the previous result set".
       "arrow_send_query_trivial",
       "arrow_send_query_params",
-      # TODO: Remove when dbCommit() is converted to duckdb.
-      # These tests begin a transaction on the shared connection
-      # and then skip at dbCommit(), and at dbRollback() in their clean-up:
-      # the transaction would stay open for all later tests.
-      # begin_write_commit's second part would also miss the committed row.
-      "begin_commit_return_value",
-      "begin_commit",
-      "begin_begin",
-      "begin_write_commit",
-      "with_transaction_return_value",
-      "with_transaction_success",
-      "with_transaction_side_effects",
       # TODO: Remove when dbRollback() is converted to duckdb.
       # These tests begin a transaction on the shared connection
       # and then skip at dbRollback(), leaving the transaction open.

@@ -889,6 +889,25 @@ duckdb_client_begin <- function(con) {
   invisible(con)
 }
 
+# Like kazam_client_commit(), ends the transaction with the SQL statement COMMIT.
+# duckdb also errors when no transaction is active, but with its own message,
+# so the client asks duckdb first and uses the Kazam server's message.
+# A transaction that an error has aborted can't be committed in duckdb:
+# a COMMIT would silently roll it back instead.
+# Asking duckdb_client_in_transaction() fails with duckdb's
+# "transaction is aborted" error first, which reaches dbCommit(),
+# and the transaction stays active until it is rolled back.
+duckdb_client_commit <- function(con) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  if (!duckdb_client_in_transaction(con)) {
+    stop("No transaction is active.", call. = FALSE)
+  }
+  duckdb_client_rethrow(DBI::dbExecute(con$connection, "COMMIT"))
+  invisible(con)
+}
+
 # Whether a transaction started with BEGIN is active on the connection.
 # duckdb has no function that tells, but it reports the id of the current
 # transaction: outside BEGIN, each statement runs in a transaction of its own,

@@ -1571,3 +1571,75 @@ test_that("dbBegin() works the same for both engines", {
   expect_identical(seen$kazam, list(tables = "b", b = data.frame(a = 0L)))
   expect_identical(seen$duckdb, seen$kazam)
 })
+
+test_that("duckdb_client_commit() ends the transaction and needs one", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  # Without a transaction, the error is the Kazam server's, not duckdb's.
+  expect_error(duckdb_client_commit(con), "No transaction is active.")
+  duckdb_client_begin(con)
+  DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
+  expect_identical(duckdb_client_commit(con), con)
+  expect_false(duckdb_client_in_transaction(con))
+  expect_identical(DBI::dbListTables(con$connection), "t")
+  expect_error(duckdb_client_commit(con), "No transaction is active.")
+  # An aborted transaction is not silently rolled back by a COMMIT:
+  # the error stays until the transaction is rolled back.
+  duckdb_client_begin(con)
+  DBI::dbExecute(con$connection, "INSERT INTO t VALUES (1)")
+  expect_error(DBI::dbExecute(con$connection, "SELECT * FROM nope"))
+  expect_error(duckdb_client_commit(con), "aborted")
+  DBI::dbExecute(con$connection, "ROLLBACK")
+  expect_false(duckdb_client_in_transaction(con))
+  expect_identical(
+    DBI::dbGetQuery(con$connection, "SELECT a FROM t")$a,
+    integer()
+  )
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_commit(con), "The connection is closed.")
+})
+
+test_that("dbCommit() works the same for both engines", {
+  skip_if_not_installed("duckdb")
+  dbname <- "kazam-test-dbCommit-engines"
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    }
+  )
+  seen <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), dbname = dbname, engine = engine)
+    other <- DBI::dbConnect(Kazam(), dbname = dbname, engine = engine)
+    cons <- c(cons, con, other)
+    expect_error(DBI::dbCommit(con), "No transaction is active.")
+    DBI::dbBegin(con)
+    DBI::dbWriteTable(con, "My Table", data.frame(a = 1L))
+    DBI::dbWriteTable(con, "b", data.frame(a = 2L))
+    expect_identical(DBI::dbListTables(other), character())
+    committed <- withVisible(DBI::dbCommit(con))
+    expect_identical(committed, list(value = TRUE, visible = FALSE))
+    expect_error(DBI::dbCommit(con), "No transaction is active.")
+    # dbWithTransaction() from DBI commits through dbCommit().
+    DBI::dbWithTransaction(
+      con,
+      DBI::dbAppendTable(con, "b", data.frame(a = 3L))
+    )
+    seen[[engine]] <- list(
+      tables = DBI::dbListTables(other),
+      b = DBI::dbReadTable(other, "b")
+    )
+    DBI::dbRemoveTable(other, "My Table")
+    DBI::dbRemoveTable(other, "b")
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbCommit(con), "closed")
+    DBI::dbDisconnect(other)
+  }
+  expect_identical(
+    seen$kazam,
+    list(tables = sort(c("b", "My Table")), b = data.frame(a = 2:3))
+  )
+  expect_identical(seen$duckdb, seen$kazam)
+})
