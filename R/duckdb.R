@@ -75,7 +75,8 @@ duckdb_client_close_databases <- function() {
 # A new in-memory duckdb instance.
 # `shared_home = FALSE` keeps duckdb from storing extensions and secrets
 # in the user's home directory, which a test run must not touch.
-# `shared_home` exists since duckdb 1.5.5, the minimum version in DESCRIPTION.
+# `shared_home` exists since duckdb 1.5.5; DESCRIPTION asks for 2.0.0,
+# the oldest release with which all tests pass.
 duckdb_client_driver <- function() {
   duckdb::duckdb(shared_home = FALSE)
 }
