@@ -481,3 +481,6 @@ so such tests get TODO entries too until both are converted.
 58. [#197](https://github.com/r-dbi/RKazam/pull/197):
    convert `dbCommit()`: `glue_commit()` calls the client verb `commit` through `glue_call()`, and the new `duckdb_client_commit()` sends `COMMIT`, after asking `duckdb_client_in_transaction()` so that a commit without a transaction fails with the Kazam server's message and a transaction aborted by an error is not silently rolled back.
    Removed the `dbCommit()` group of TODO skip args, `begin_write_commit` included; the `dbRollback()` group remains.
+59. [#198](https://github.com/r-dbi/RKazam/pull/198):
+   convert `dbRollback()`: `glue_rollback()` calls the client verb `rollback` through `glue_call()`, and the new `duckdb_client_rollback()` sends `ROLLBACK`, after asking `duckdb_client_in_transaction()` so that a rollback without a transaction fails with the Kazam server's message; an error from that check counts as an active transaction, because rolling back must end a transaction that an error has aborted.
+   Removed the `dbRollback()` group of TODO skip args.
