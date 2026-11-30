@@ -349,6 +349,13 @@ If \code{NA} will add rows names if they are characters, otherwise will ignore.}
 \description{
 Implementations of pure virtual functions defined in the \code{DBI} package.
 }
+\section{dbGetInfo() for the driver}{
+
+A driver has no engine: its \code{client.version} is that of the client
+of the default engine, the version of the duckdb package.
+A connection's \code{db.version} is that of its own engine.
+}
+
 \section{dbListObjects()}{
 
 The connection exposes no schemas, so every object is a table
