@@ -913,15 +913,20 @@ duckdb_client_commit <- function(con) {
 # Unlike BEGIN and COMMIT, ROLLBACK must also end a transaction that an error
 # has aborted: that is the only way out of the aborted state.
 # Asking duckdb_client_in_transaction() then fails with duckdb's
-# "transaction is aborted" error, so an error there counts as an active
-# transaction; if something else is wrong, the ROLLBACK reports it.
+# "transaction is aborted" error, so that error, and only that one,
+# counts as an active transaction; any other error reaches the caller.
 duckdb_client_rollback <- function(con) {
   if (!duckdb_client_is_open(con)) {
     stop("The connection is closed.", call. = FALSE)
   }
   active <- tryCatch(
     duckdb_client_in_transaction(con),
-    error = function(e) TRUE
+    error = function(e) {
+      if (!grepl("aborted", conditionMessage(e))) {
+        stop(e)
+      }
+      TRUE
+    }
   )
   if (!active) {
     stop("No transaction is active.", call. = FALSE)
