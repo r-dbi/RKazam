@@ -997,6 +997,35 @@ test_that("duckdb_client_tables() follows the search path", {
   }
 })
 
+test_that("duckdb_client_tables() folds ASCII case only, in every locale", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  # duckdb treats "\u00c9" and "\u00e9" as two tables, "Ab" and "aB" as one.
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00c9\" (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00e9\" (b INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"Ab\" (c INTEGER)")
+  expect_error(
+    DBI::dbExecute(con$connection, "CREATE TABLE \"aB\" (d INTEGER)"),
+    "already exists"
+  )
+  expect_identical(duckdb_client_fold_case("\u00c9Ab"), "\u00c9ab")
+  for (locale in c("C", "C.UTF-8")) {
+    old <- Sys.getlocale("LC_CTYPE")
+    ok <- suppressWarnings(Sys.setlocale("LC_CTYPE", locale)) != ""
+    if (ok) {
+      expect_setequal(duckdb_client_tables(con), c("\u00c9", "\u00e9", "Ab"))
+      expect_true(duckdb_client_table_exists(con, "\u00c9"))
+      expect_true(duckdb_client_table_exists(con, "\u00e9"))
+      expect_true(duckdb_client_table_exists(con, "AB"))
+    }
+    Sys.setlocale("LC_CTYPE", old)
+  }
+  DBI::dbExecute(con$connection, "DROP TABLE \"\u00c9\"")
+  expect_false(duckdb_client_table_exists(con, "\u00c9"))
+  expect_true(duckdb_client_table_exists(con, "\u00e9"))
+})
+
 test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
   skip_if_not_installed("duckdb")
   tables <- list()
