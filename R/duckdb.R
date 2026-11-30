@@ -909,11 +909,12 @@ duckdb_client_commit <- function(con) {
 }
 
 # Whether a transaction started with BEGIN is active on the connection.
-# duckdb has no function that tells, but it reports the id of the current
+# duckdb has no exported function that tells (calling an internal one
+# through ::: would trip R CMD check), but it reports the id of the current
 # transaction: outside BEGIN, each statement runs in a transaction of its own,
 # so two statements in a row see different ids, inside BEGIN the same one.
 # A transaction that an error has aborted refuses both statements;
-# that error reaches the caller, which is right for BEGIN:
+# that error reaches the caller, which is right for BEGIN and COMMIT:
 # the transaction is still active until it is rolled back.
 duckdb_client_in_transaction <- function(con) {
   sql <- "SELECT txid_current() AS id"
