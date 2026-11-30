@@ -339,3 +339,6 @@ and every later `dbBegin()` on that connection fails.
 31. [#170](https://github.com/r-dbi/RKazam/pull/170):
    implement `dbHasCompleted()` for Arrow results through the same `glue_has_completed()` as for data frame results.
    `arrow_fetch_arrow_chunk_schema`, which fetches chunks until the result has completed, now runs; no skip args changed.
+32. [#171](https://github.com/r-dbi/RKazam/pull/171):
+   implement `dbGetStatement()` for Arrow results through the same `glue_get_statement()` as for data frame results.
+   No DBItest spec covers it, so a unit test in `test-glue.R` does; no skip args changed.
