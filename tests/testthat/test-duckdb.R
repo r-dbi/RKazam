@@ -43,3 +43,20 @@ test_that("duckdb_client_is_open() and duckdb_client_disconnect() follow the han
   # Disconnecting again does nothing.
   expect_silent(duckdb_client_disconnect(con))
 })
+
+test_that("duckdb_client_close_databases() shuts the named databases down", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect("test-duckdb-close")
+  DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
+  duckdb_client_disconnect(con)
+  keeper <- duckdb_client_databases[["test-duckdb-close"]]$keeper
+
+  duckdb_client_close_databases()
+  expect_false(DBI::dbIsValid(keeper))
+  expect_identical(ls(duckdb_client_databases), character())
+
+  # Connecting again starts a new, empty database of that name.
+  con <- duckdb_client_connect("test-duckdb-close")
+  on.exit(duckdb_client_disconnect(con))
+  expect_identical(DBI::dbListTables(con$connection), character())
+})

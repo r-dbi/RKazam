@@ -59,6 +59,7 @@ glue_fresh_state <- function(object) {
 # "kazam", the home-grown client and server in R/kazam-client.R
 # and R/kazam-server.R, or "duckdb", the client in R/duckdb.R,
 # which wraps the duckdb package behind the same API.
+
 # Calls the client verb `verb` of the connection's engine:
 # kazam_client_<verb>() or duckdb_client_<verb>(), with the same arguments.
 # `state` is the connection's state environment, which knows the engine.
@@ -68,14 +69,24 @@ glue_call <- function(state, verb, ...) {
 }
 
 # The glue is moved to the duckdb engine one DBI method at a time.
-# A glue function whose verbs have not been converted yet calls this first:
-# for a duckdb connection, the test that called it is skipped,
+# A glue function whose verbs have not been converted yet calls this first.
+# For a duckdb connection, the test that called it is skipped,
 # as the stubs of the unimplemented methods did (see the vignette).
+# Outside of tests, a skip would escape try() and tryCatch(error = ),
+# so users get an ordinary error instead.
 # The connection's state tells the engine; a result passes its connection's.
 glue_skip_if_duckdb <- function(state, method) {
-  if (identical(state$engine, "duckdb")) {
+  if (!identical(state$engine, "duckdb")) {
+    return(invisible())
+  }
+  if (requireNamespace("testthat", quietly = TRUE) && testthat::is_testing()) {
     testthat::skip(paste0("Not yet converted to duckdb: ", method))
   }
+  stop(
+    method,
+    ' is not yet supported for engine = "duckdb".',
+    call. = FALSE
+  )
 }
 
 # Connection ------------------------------------------------------------------
@@ -759,6 +770,9 @@ glue_finalize_result <- function(state) {
 # The SQL type of an R object for a connection.
 # The Kazam types do not depend on the connection,
 # so a Kazam connection answers like the driver does, see glue_data_type().
+# This touches no client handle, but the types belong to the engine:
+# a duckdb connection should answer with duckdb's types,
+# so this skips on purpose until it is converted like the other methods.
 glue_connection_data_type <- function(conn, obj) {
   glue_skip_if_duckdb(conn@state, "dbDataType()")
   glue_data_type(obj)

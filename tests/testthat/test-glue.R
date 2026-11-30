@@ -971,6 +971,22 @@ test_that("glue functions not yet converted skip for the duckdb engine", {
   )
 })
 
+test_that("outside of tests, not yet converted glue functions are an error", {
+  old <- Sys.getenv("TESTTHAT")
+  Sys.setenv(TESTTHAT = "false")
+  on.exit(Sys.setenv(TESTTHAT = old))
+  expect_false(testthat::is_testing())
+
+  duckdb <- glue_new_state()
+  duckdb$engine <- "duckdb"
+  # An ordinary error, which try() and tryCatch(error = ) catch.
+  caught <- tryCatch(
+    glue_skip_if_duckdb(duckdb, "dbX()"),
+    error = function(e) conditionMessage(e)
+  )
+  expect_identical(caught, 'dbX() is not yet supported for engine = "duckdb".')
+})
+
 test_that("glue_call() dispatches to the client of the engine", {
   state <- glue_new_state()
   state$engine <- "kazam"

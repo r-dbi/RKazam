@@ -48,6 +48,24 @@ duckdb_client_connect <- function(dbname) {
   con
 }
 
+# Closes the connections that keep the named databases alive,
+# which shuts their duckdb instances down.
+# Called when the package is unloaded, so that no instance outlives the code
+# that knows about it.
+duckdb_client_close_databases <- function() {
+  for (name in ls(duckdb_client_databases)) {
+    keeper <- get(name, envir = duckdb_client_databases)$keeper
+    if (DBI::dbIsValid(keeper)) {
+      DBI::dbDisconnect(keeper, shutdown = TRUE)
+    }
+    rm(list = name, envir = duckdb_client_databases)
+  }
+}
+
+.onUnload <- function(libpath) {
+  duckdb_client_close_databases()
+}
+
 # A new in-memory duckdb instance.
 # `shared_home = FALSE` keeps duckdb from storing extensions and secrets
 # in the user's home directory, which a test run must not touch.
