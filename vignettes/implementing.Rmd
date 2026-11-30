@@ -346,3 +346,6 @@ and every later `dbBegin()` on that connection fails.
    implement `dbGetRowCount()` for Arrow results through the same `glue_row_count()` as for data frame results;
    rows fetched as Arrow pass through the client's fetch and count too.
    A unit test in `test-glue.R` covers it; no skip args changed.
+34. [#173](https://github.com/r-dbi/RKazam/pull/173):
+   implement `dbGetRowsAffected()` for Arrow results through the same `glue_rows_affected()` as for data frame results.
+   `arrow_send_query_immediate` now clears its result, so its default skip arg is gone.
