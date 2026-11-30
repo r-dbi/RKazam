@@ -263,12 +263,59 @@ test_that("duckdb_client_prepare() refuses more than one statement", {
   )
   # Nothing has run.
   expect_identical(DBI::dbListTables(con$connection), character())
+})
 
-  expect_false(duckdb_client_is_multi_statement("SELECT 1;"))
-  expect_false(duckdb_client_is_multi_statement("SELECT 1; -- done"))
-  expect_false(duckdb_client_is_multi_statement("SELECT 1; /* done */ "))
-  expect_false(duckdb_client_is_multi_statement("SELECT 'a;b' AS \"c;d\""))
-  expect_true(duckdb_client_is_multi_statement("SELECT 1;\nSELECT 2"))
+test_that("duckdb_client_is_multi_statement() scans SQL like duckdb's lexer", {
+  single <- c(
+    "",
+    "SELECT 1",
+    "SELECT 1;",
+    "SELECT 1; ",
+    "select 1;;",
+    "select 1; ;",
+    "SELECT 1; -- done",
+    "SELECT 1; /* done */ ",
+    "SELECT 1;\n-- trailing\n/* more */",
+    "SELECT 'a;b' AS \"c;d\"",
+    "SELECT 'a'';' AS a",
+    "SELECT \"a\"\";\" FROM t",
+    "SELECT 1 -- ; SELECT 2",
+    "SELECT 1 --; SELECT 2\n",
+    "SELECT 1 /* ; SELECT 2 */",
+    "/* /* */ ; select 2 */ select 1",
+    "select $$a;b$$",
+    "select $x$a;$$b$x$",
+    "select E'a\\'b;c'",
+    "select e'a\\\\'",
+    "SELECT $1; ",
+    "SELECT '\u00e4;\u00f6'",
+    # Unterminated: duckdb reports the syntax error.
+    "SELECT 'unterminated; SELECT 2",
+    "SELECT \"unterminated; SELECT 2",
+    "SELECT /* unterminated; SELECT 2",
+    "SELECT $$unterminated; SELECT 2"
+  )
+  multi <- c(
+    "SELECT 1; SELECT 2",
+    "SELECT 1;\nSELECT 2",
+    "select 1; ; select 2",
+    "select 1 -- it's\n; select 'x'",
+    "/* ' */ select 1; select 'x'",
+    "select 1 /* \" */; select \"a\"",
+    "SELECT 1 /* a */ ; /* b */ SELECT 2",
+    "select $$a$$; select 2",
+    "select $x$a$x$; select 2",
+    "select E'a\\'b'; select 2",
+    "select 'a''b'; select 2",
+    "select \"a\"\"b\"; select 2",
+    "select $1; select $2"
+  )
+  for (sql in single) {
+    expect_false(duckdb_client_is_multi_statement(sql), label = sql)
+  }
+  for (sql in multi) {
+    expect_true(duckdb_client_is_multi_statement(sql), label = sql)
+  }
 })
 
 test_that("BIGINT is reported as DOUBLE without bit64", {
