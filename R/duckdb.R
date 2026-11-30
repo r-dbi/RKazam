@@ -227,14 +227,24 @@ duckdb_client_table_exists <- function(con, name) {
 # Like kazam_client_table_columns(), describes the columns of a table
 # without reading its rows: list(names, types), in the table's order,
 # with the names as duckdb stores them.
-# duckdb's DESCRIBE is its catalog query for one table: it resolves a bare name
-# as duckdb_client_tables() and duckdb_client_drop_table() assume,
-# regardless of case, a temporary table first, then the schemas on
-# the search path, so the columns are those of the table that statements
-# reach by that name. Views are described like tables.
+# The client reads duckdb's catalog of columns, duckdb_columns(),
+# with the name bound as a parameter, and keeps only the objects that
+# duckdb_client_tables() lists: temporary ones (schema "main" of the database
+# "temp") and those of the schemas of the current database on the search path.
+# Views are in the catalog too.
+# A statement such as DESCRIBE would also accept names that are not tables,
+# e.g. a file name ("data.csv") or URL that duckdb would read,
+# a table function, or a system view such as "pg_class".
+# Among several tables of that name (regardless of case), the temporary one
+# comes first, then the schemas in the order of the search path,
+# as duckdb's own name resolution does.
+# current_schemas(false) gives that order (current_schemas(true) starts with
+# the "main" of the temporary database); schemas that duckdb searches
+# in addition, such as "main", come after them.
 # The types are duckdb's own type names (e.g. "INTEGER", "INTERVAL"),
 # as the database names them, like the Kazam client's.
-# A missing table is duckdb's error ("Table with name x does not exist!").
+# A view keeps the columns that duckdb recorded when it was created,
+# even if its base table has been dropped since and querying it fails.
 duckdb_client_table_columns <- function(con, name) {
   if (!duckdb_client_is_open(con)) {
     stop("The connection is closed.", call. = FALSE)
@@ -242,9 +252,28 @@ duckdb_client_table_columns <- function(con, name) {
   if (!is.character(name) || length(name) != 1L || is.na(name)) {
     stop("A table name must be a single string.", call. = FALSE)
   }
-  sql <- paste("DESCRIBE", DBI::dbQuoteIdentifier(con$connection, name))
-  columns <- duckdb_client_rethrow(DBI::dbGetQuery(con$connection, sql))
-  list(names = columns$column_name, types = columns$column_type)
+  sql <- paste(
+    "SELECT database_name, schema_name, table_name, column_name, data_type,",
+    "database_name = 'temp' AS temporary,",
+    "list_position(current_schemas(false), schema_name) AS position",
+    "FROM duckdb_columns()",
+    "WHERE NOT internal AND lower(table_name) = lower(?) AND (",
+    "(database_name = 'temp' AND schema_name = 'main') OR",
+    "(database_name = current_database()",
+    "AND list_contains(current_schemas(true), schema_name))",
+    ")",
+    "ORDER BY temporary DESC, position, schema_name, column_index"
+  )
+  columns <- duckdb_client_rethrow(
+    DBI::dbGetQuery(con$connection, sql, params = list(name))
+  )
+  if (nrow(columns) == 0L) {
+    stop("Table not found: ", name, call. = FALSE)
+  }
+  # The first row belongs to the table that the name finds.
+  table <- columns[c("database_name", "schema_name", "table_name")]
+  first <- Reduce(`&`, Map(`==`, table, table[1L, ]))
+  list(names = columns$column_name[first], types = columns$data_type[first])
 }
 
 # Like kazam_client_drop_table(), removes a table with a DROP statement,

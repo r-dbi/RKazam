@@ -1234,20 +1234,76 @@ test_that("duckdb_client_table_columns() describes the table that the name finds
   # Tables of schemas off the search path are not found by a bare name,
   # as duckdb_client_table_exists() agrees.
   expect_false(duckdb_client_table_exists(con, "st"))
-  expect_error(duckdb_client_table_columns(con, "st"), "does not exist")
+  expect_error(duckdb_client_table_columns(con, "st"), "not found")
   DBI::dbExecute(con$connection, "SET search_path = 's,main'")
   expect_true(duckdb_client_table_exists(con, "st"))
   expect_identical(duckdb_client_table_columns(con, "ST")$names, c("y", "x"))
   DBI::dbExecute(con$connection, "RESET search_path")
 
   # Names are plain names: quotes or dots are part of the name.
-  expect_error(duckdb_client_table_columns(con, "s.st"), "does not exist")
-  expect_error(duckdb_client_table_columns(con, "missing"), "does not exist")
+  expect_error(duckdb_client_table_columns(con, "s.st"), "not found")
+  expect_error(duckdb_client_table_columns(con, "missing"), "not found")
   expect_error(duckdb_client_table_columns(con, NA_character_), "single string")
   expect_error(duckdb_client_table_columns(con, c("a", "b")), "single string")
 
   duckdb_client_disconnect(con)
   expect_error(duckdb_client_table_columns(con, "v"), "closed")
+})
+
+test_that("duckdb_client_table_columns() follows the order of the search path", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE t (m INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.T (s INTEGER)")
+  # The first schema on the search path that has the table wins,
+  # as for the statements that duckdb runs.
+  for (path in c("s,main", "main,s")) {
+    DBI::dbExecute(con$connection, paste0("SET search_path = '", path, "'"))
+    expect_identical(
+      duckdb_client_table_columns(con, "t")$names,
+      names(DBI::dbGetQuery(con$connection, "SELECT * FROM t"))
+    )
+  }
+  DBI::dbExecute(con$connection, "SET search_path = 's,main'")
+  expect_identical(duckdb_client_table_columns(con, "t")$names, "s")
+})
+
+test_that("duckdb_client_table_columns() only describes tables and views", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  # A file name that duckdb would read in a query is not a table,
+  # neither is a URL, a system view, or a table function:
+  # the client never sends the name to duckdb as SQL.
+  dir <- tempfile()
+  dir.create(dir)
+  old <- setwd(dir)
+  on.exit(setwd(old), add = TRUE)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  writeLines(c("a,b", "1,2"), "data.csv")
+  expect_identical(
+    names(DBI::dbGetQuery(con$connection, "SELECT * FROM \"data.csv\"")),
+    c("a", "b")
+  )
+  expect_error(duckdb_client_table_columns(con, "data.csv"), "not found")
+  expect_error(
+    duckdb_client_table_columns(con, "https://example.com/data.parquet"),
+    "not found"
+  )
+  expect_error(duckdb_client_table_columns(con, "pg_class"), "not found")
+  expect_error(duckdb_client_table_columns(con, "duckdb_tables"), "not found")
+  # These names do not exist for dbExistsTable() either.
+  expect_false(duckdb_client_table_exists(con, "data.csv"))
+  expect_false(duckdb_client_table_exists(con, "pg_class"))
+
+  # A view keeps the columns recorded when it was created,
+  # even after its base table is gone.
+  DBI::dbExecute(con$connection, "CREATE TABLE base (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT a FROM base")
+  DBI::dbExecute(con$connection, "DROP TABLE base")
+  expect_identical(duckdb_client_table_columns(con, "v")$names, "a")
 })
 
 test_that("dbListFields() on a duckdb connection matches the Kazam engine", {
@@ -1281,7 +1337,7 @@ test_that("dbListFields() on a duckdb connection matches the Kazam engine", {
       fields[[engine]],
       list(c("b", "A b"), c("b", "A b"), c("b", "A b"), c("c", "a"))
     )
-    expect_error(DBI::dbListFields(con, "missing"))
+    expect_error(DBI::dbListFields(con, "missing"), "not found")
     expect_error(DBI::dbListFields(con, c("a", "b")), "single")
     expect_error(DBI::dbListFields(con, ""), "must not be empty")
     DBI::dbDisconnect(con)
