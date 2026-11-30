@@ -107,6 +107,8 @@ test_that("duckdb_client_types() lists duckdb's types, including Kazam's", {
 
 test_that("duckdb_client_prepare() and duckdb_client_execute() describe a query", {
   skip_if_not_installed("duckdb")
+  # BIGINT is told from DOUBLE by duckdb's integer64 values.
+  skip_if_not_installed("bit64")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(
@@ -183,42 +185,101 @@ test_that("duckdb_client_prepare() counts placeholders and refuses closed connec
   expect_null(stmt$result)
 })
 
-test_that("duckdb_client_type() maps duckdb's types to Kazam's or refuses", {
-  expect_identical(duckdb_client_type("DECIMAL(2,1)"), "DOUBLE")
-  expect_identical(duckdb_client_type("SMALLINT"), "INTEGER")
-  expect_identical(duckdb_client_type('"NULL"'), "INTEGER")
-  expect_identical(duckdb_client_type("ENUM('a', 'b')"), "VARCHAR")
-  expect_identical(duckdb_client_type("TIMESTAMP WITH TIME ZONE"), "TIMESTAMP")
-  expect_identical(duckdb_client_type("TIME WITH TIME ZONE"), "TIME")
-  expect_error(duckdb_client_type("INTERVAL"), "Unsupported duckdb column type")
+test_that("duckdb_client_execute() describes rows of statements other than SELECT", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER, b VARCHAR)")
+  describe <- function(sql) {
+    stmt <- duckdb_client_prepare(con, sql)
+    on.exit(duckdb_client_finalize(stmt))
+    duckdb_client_execute(stmt)
+    expect_false(stmt$completed)
+    stmt$columns
+  }
+  expect_identical(
+    describe("INSERT INTO t VALUES (1, 'x') RETURNING a, b"),
+    list(names = c("a", "b"), types = c("INTEGER", "VARCHAR"))
+  )
+  expect_identical(
+    describe("PRAGMA table_info('t')")$names[1:3],
+    c("cid", "name", "type")
+  )
+  expect_identical(
+    describe("EXPLAIN SELECT 1")$types,
+    c("VARCHAR", "VARCHAR")
+  )
+})
+
+test_that("duckdb_client_column_type() maps duckdb's R classes or refuses", {
+  expect_identical(duckdb_client_column_type("numeric", 1.5), "DOUBLE")
+  expect_identical(duckdb_client_column_type("factor", factor("a")), "VARCHAR")
+  expect_identical(duckdb_client_column_type("raw", list(as.raw(1))), "BLOB")
+  # Types that duckdb does not know before binding come from the values.
+  expect_identical(duckdb_client_column_type("unknown", 1L), "INTEGER")
+  expect_identical(
+    duckdb_client_column_type("unknown", list(as.raw(1), NULL)),
+    "BLOB"
+  )
   expect_error(
-    duckdb_client_type("INTEGER[]"),
+    duckdb_client_column_type("unknown", list(1)),
+    "Unsupported duckdb column type: list"
+  )
+  expect_error(
+    duckdb_client_column_type("data.frame", data.frame(a = 1)),
     "Unsupported duckdb column type"
   )
+})
+
+test_that("a query with placeholders is prepared with its metadata", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(con, "SELECT CAST($1 AS INTEGER) AS a, 2 AS b")
+  expect_identical(duckdb_client_n_params(stmt), 1L)
+  expect_identical(stmt$result@stmt_lst$names, c("a", "b"))
+  expect_identical(stmt$result@stmt_lst$rtypes, c("integer", "integer"))
+  duckdb_client_finalize(stmt)
 })
 
 test_that("duckdb_client_execute() refuses columns without a Kazam type", {
   skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
-  for (sql in c("SELECT INTERVAL 1 HOUR AS a", "SELECT [1, 2] AS a")) {
+  for (sql in c("SELECT [1, 2] AS a", "SELECT {'x': 1} AS a")) {
     stmt <- duckdb_client_prepare(con, sql)
     expect_error(duckdb_client_execute(stmt), "Unsupported duckdb column type")
     duckdb_client_finalize(stmt)
   }
 })
 
-test_that("BIGINT is described as such also without bit64", {
+test_that("duckdb_client_prepare() refuses more than one statement", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  expect_error(
+    duckdb_client_prepare(con, "CREATE TABLE t (a INTEGER); SELECT 2"),
+    "Only one SQL statement"
+  )
+  # Nothing has run.
+  expect_identical(DBI::dbListTables(con$connection), character())
+
+  expect_false(duckdb_client_is_multi_statement("SELECT 1;"))
+  expect_false(duckdb_client_is_multi_statement("SELECT 1; -- done"))
+  expect_false(duckdb_client_is_multi_statement("SELECT 1; /* done */ "))
+  expect_false(duckdb_client_is_multi_statement("SELECT 'a;b' AS \"c;d\""))
+  expect_true(duckdb_client_is_multi_statement("SELECT 1;\nSELECT 2"))
+})
+
+test_that("BIGINT is reported as DOUBLE without bit64", {
   skip_if_not_installed("duckdb")
   local_mocked_bindings(duckdb_client_bigint = function() "numeric")
   con <- duckdb_client_connect(":memory:")
   # add = TRUE keeps the clean-up of local_mocked_bindings().
   on.exit(duckdb_client_disconnect(con), add = TRUE)
-  stmt <- duckdb_client_prepare(con, "SELECT CAST(2 AS BIGINT) AS a, 1.5 AS b")
+  stmt <- duckdb_client_prepare(con, "SELECT CAST(2 AS BIGINT) AS a")
   duckdb_client_execute(stmt)
-  expect_identical(stmt$columns$types, c("BIGINT", "DOUBLE"))
-  expect_type(stmt$result@env$resultset$a, "double")
-  expect_false(inherits(stmt$result@env$resultset$a, "integer64"))
+  expect_identical(stmt$columns$types, "DOUBLE")
   duckdb_client_finalize(stmt)
 })
 

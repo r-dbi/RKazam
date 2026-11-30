@@ -82,8 +82,8 @@ duckdb_client_driver <- function() {
 # How duckdb returns 64-bit integers to R: exactly, as integer64,
 # if the suggested bit64 package is installed, otherwise as doubles,
 # which are exact only up to 2^53. The glue converts them as asked.
-# The SQL types of a result do not depend on this,
-# see duckdb_client_describe().
+# Without bit64, a BIGINT column cannot be told from a DOUBLE one
+# and is reported as DOUBLE, see duckdb_client_column_type().
 duckdb_client_bigint <- function() {
   if (requireNamespace("bit64", quietly = TRUE)) "integer64" else "numeric"
 }
@@ -92,6 +92,8 @@ duckdb_client_bigint <- function() {
 # that look like the Kazam client's: only the message of the database,
 # without the R call and without the lines that tell where in duckdb's
 # R bindings the error was raised ("Context:") and its "Error type:".
+# The new error is a plain simpleError, like the Kazam client's, on purpose:
+# the class "duckdb_error" would tell which engine is behind the connection.
 duckdb_client_rethrow <- function(code) {
   tryCatch(code, duckdb_error = function(e) {
     lines <- strsplit(conditionMessage(e), "\n")[[1]]
@@ -168,6 +170,10 @@ duckdb_client_prepare <- function(con, sql) {
   if (!duckdb_client_is_open(con)) {
     stop("The connection is closed.", call. = FALSE)
   }
+  if (duckdb_client_is_multi_statement(sql)) {
+    # duckdb would run all statements but keep only the result of the last.
+    stop("Only one SQL statement can be sent at a time.", call. = FALSE)
+  }
   stmt <- new.env(parent = emptyenv())
   stmt$connection <- con
   stmt$sql <- sql
@@ -217,9 +223,11 @@ duckdb_client_execute <- function(stmt) {
 
   # Whether the statement returns rows: duckdb tells that by the kind
   # of result it prepared, internal to its result objects like `n_param`.
+  # Not only SELECT returns rows, also e.g. INSERT ... RETURNING, PRAGMA,
+  # and EXPLAIN.
   query <- identical(stmt$result@stmt_lst$return_type, "QUERY_RESULT")
   if (query) {
-    stmt$columns <- duckdb_client_describe(stmt)
+    stmt$columns <- duckdb_client_columns_of(stmt$result)
   } else {
     stmt$columns <- list(names = character(), types = character())
   }
@@ -229,62 +237,68 @@ duckdb_client_execute <- function(stmt) {
   invisible(stmt)
 }
 
-# The names and Kazam types, see kazam_client_types(), of a query's columns.
-# The R vectors that duckdb returns do not tell the SQL types apart
-# (TIME and INTERVAL are both difftime, BLOB and LIST both lists,
-# BIGINT is double without bit64), but duckdb's DESCRIBE does,
-# without running the query.
-duckdb_client_describe <- function(stmt) {
-  sql <- paste("DESCRIBE", stmt$sql)
-  description <- duckdb_client_rethrow(
-    DBI::dbGetQuery(stmt$connection$connection, sql)
-  )
-  list(
-    names = description$column_name,
-    types = vapply(
-      description$column_type,
-      duckdb_client_type,
-      character(1),
-      USE.NAMES = FALSE
-    )
-  )
+# Whether `sql` holds more than one statement: a semicolon that is followed
+# by more than white space, outside of strings, quoted names, and comments.
+duckdb_client_is_multi_statement <- function(sql) {
+  code <- gsub("'([^']|'')*'", "''", sql)
+  code <- gsub('"([^"]|"")*"', '""', code)
+  code <- gsub("--[^\n]*", "", code)
+  code <- gsub("/\\*.*?\\*/", "", code, perl = TRUE)
+  grepl(";\\s*\\S", code)
 }
 
-# The Kazam type of a column of duckdb's SQL type `type`:
-# the type itself, or the one of Kazam's types that duckdb returns
-# to R in the same way, e.g. DOUBLE for DECIMAL(2,1) and INTEGER for SMALLINT.
-# duckdb types the bare NULL literal as "NULL" and returns it as an integer.
-# Other types, such as INTERVAL or lists, have no counterpart in Kazam.
-duckdb_client_type <- function(type) {
-  base <- sub("\\(.*", "", type)
-  if (grepl("^ENUM", base)) {
-    return("VARCHAR")
+# The names and Kazam types, see kazam_client_types(), of the columns
+# of an executed duckdb result, from what duckdb's prepared statement
+# reports about them: their names and the R classes duckdb converts them to,
+# in `stmt_lst`, which is internal to duckdb's result objects.
+# Before values are bound, duckdb may not know a column's type
+# ("unknown", e.g. for `SELECT $1`): the rows, which duckdb has converted
+# to R by now (in `env`, also internal), tell it then.
+duckdb_client_columns_of <- function(result) {
+  rows <- result@env$resultset
+  names <- result@stmt_lst$names
+  rtypes <- result@stmt_lst$rtypes
+  if (identical(names, "unknown")) {
+    names <- names(rows)
+    rtypes <- rep("unknown", length(rows))
+  }
+  types <- character(length(rows))
+  for (i in seq_along(rows)) {
+    types[[i]] <- duckdb_client_column_type(rtypes[[i]], rows[[i]])
+  }
+  list(names = names, types = types)
+}
+
+# The Kazam type of a column with R class `rtype`, as duckdb reports it,
+# and values `x`.
+# duckdb reports all 64-bit integers and doubles as "numeric":
+# the rows are integer64 for BIGINT if bit64 is installed,
+# see duckdb_client_bigint().
+# Other types that duckdb converts to the same classes as Kazam's types
+# cannot be told apart: e.g. INTERVAL and TIME WITH TIME ZONE look like TIME,
+# UBIGINT like BIGINT. Lists and structs have no counterpart in Kazam.
+duckdb_client_column_type <- function(rtype, x) {
+  if (identical(rtype, "unknown")) {
+    rtype <- class(x)[[1]]
+    if (inherits(x, "integer64")) {
+      rtype <- "numeric"
+    } else if (is.list(x) && !is.data.frame(x)) {
+      is_raw <- vapply(x, function(v) is.null(v) || is.raw(v), logical(1))
+      rtype <- if (all(is_raw)) "raw" else "list"
+    }
   }
   switch(
-    base,
-    TINYINT = ,
-    SMALLINT = ,
-    UTINYINT = ,
-    USMALLINT = ,
-    INTEGER = ,
-    '"NULL"' = "INTEGER",
-    BIGINT = "BIGINT",
-    FLOAT = ,
-    DECIMAL = ,
-    HUGEINT = ,
-    UINTEGER = ,
-    UBIGINT = ,
-    DOUBLE = "DOUBLE",
-    BOOLEAN = "BOOLEAN",
-    VARCHAR = ,
-    UUID = "VARCHAR",
-    DATE = "DATE",
-    TIME = ,
-    "TIME WITH TIME ZONE" = "TIME",
-    TIMESTAMP = ,
-    "TIMESTAMP WITH TIME ZONE" = "TIMESTAMP",
-    BLOB = "BLOB",
-    stop("Unsupported duckdb column type: ", type, call. = FALSE)
+    rtype,
+    integer = "INTEGER",
+    numeric = if (inherits(x, "integer64")) "BIGINT" else "DOUBLE",
+    character = ,
+    factor = "VARCHAR",
+    logical = "BOOLEAN",
+    Date = "DATE",
+    difftime = "TIME",
+    POSIXct = "TIMESTAMP",
+    raw = "BLOB",
+    stop("Unsupported duckdb column type: ", rtype, call. = FALSE)
   )
 }
 
