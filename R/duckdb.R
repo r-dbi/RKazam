@@ -181,6 +181,24 @@ duckdb_client_tables <- function(con) {
   names[!duplicated(tolower(names))]
 }
 
+# Like kazam_client_table_exists(), whether the connection sees a table
+# of that name, without reading it.
+# Names are matched regardless of case, as the Kazam server does:
+# a name exists if a statement could reach it by that name.
+# The client asks the same catalog query as duckdb_client_tables(),
+# so both always agree on which tables the connection sees.
+# Whether a temporary table hides another one does not matter here:
+# the name exists either way.
+duckdb_client_table_exists <- function(con, name) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  if (!is.character(name) || length(name) != 1L || is.na(name)) {
+    stop("A table name must be a single string.", call. = FALSE)
+  }
+  tolower(name) %in% tolower(duckdb_client_tables(con))
+}
+
 # Statements -------------------------------------------------------------------
 
 # Like kazam_client_prepare(), prepares a statement and returns a handle,

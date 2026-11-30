@@ -99,10 +99,10 @@ make_duckdb_context <- function() {
       # so the next test's query warns "Closing the previous result set".
       "arrow_send_query_trivial",
       "arrow_send_query_params",
-      # TODO: Remove when dbExistsTable() is converted to duckdb.
-      # The first part skips in dbWriteTableArrow() before writing the table
-      # that the other parts read.
-      "arrow_write_table_arrow_visible_in_other_connection",
+      # TODO: Remove when dbBegin() is converted to duckdb.
+      # The first part writes the table, then skips at dbBegin() before
+      # inserting the row that the second part expects.
+      "begin_write_commit",
       NULL
     )
   )

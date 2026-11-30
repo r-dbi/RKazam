@@ -932,3 +932,52 @@ test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
     expect_error(DBI::dbListTables(con), "closed")
   }
 })
+
+test_that("duckdb_client_table_exists() finds temporary and own tables", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  expect_false(duckdb_client_table_exists(con, "My Table"))
+
+  DBI::dbExecute(con$connection, "CREATE TABLE \"My Table\" (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  # The tables of other attached databases do not count.
+  DBI::dbExecute(con$connection, "ATTACH ':memory:' AS other")
+  DBI::dbExecute(con$connection, "CREATE TABLE other.o (a INTEGER)")
+  expect_true(duckdb_client_table_exists(con, "My Table"))
+  expect_true(duckdb_client_table_exists(con, "t"))
+  expect_false(duckdb_client_table_exists(con, "o"))
+
+  # Names are matched regardless of case, as in the Kazam server,
+  # and are plain names: quotes or dots are part of the name.
+  expect_true(duckdb_client_table_exists(con, "my table"))
+  expect_true(duckdb_client_table_exists(con, "T"))
+  expect_false(duckdb_client_table_exists(con, "\"t\""))
+  expect_false(duckdb_client_table_exists(con, "main.t"))
+
+  expect_error(duckdb_client_table_exists(con, NA_character_), "single string")
+  expect_error(duckdb_client_table_exists(con, c("a", "b")), "single string")
+
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_table_exists(con, "t"), "closed")
+})
+
+test_that("dbExistsTable() on a duckdb connection matches the Kazam engine", {
+  skip_if_not_installed("duckdb")
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    expect_false(DBI::dbExistsTable(con, "My Table"))
+    DBI::dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+    expect_true(DBI::dbExistsTable(con, "My Table"))
+    expect_true(DBI::dbExistsTable(
+      con,
+      DBI::dbQuoteIdentifier(con, "My Table")
+    ))
+    expect_true(DBI::dbExistsTable(con, DBI::Id(table = "t")))
+    expect_true(DBI::dbExistsTable(con, "MY TABLE"))
+    expect_error(DBI::dbExistsTable(con, ""), "must not be empty")
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbExistsTable(con, "t"), "closed")
+  }
+})

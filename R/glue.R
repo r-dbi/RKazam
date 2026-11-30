@@ -180,8 +180,8 @@ glue_list_objects <- function(conn, prefix = NULL) {
 # DBI allows the name as a plain string, as SQL quoted by dbQuoteIdentifier(),
 # or as an Id; the server wants the plain name, so quoted names are unquoted.
 glue_exists_table <- function(conn, name) {
-  glue_skip_if_duckdb(conn@state, "dbExistsTable()")
-  kazam_client_table_exists(glue_client(conn), glue_table_name(conn, name))
+  client <- glue_client(conn)
+  glue_call(conn@state, "table_exists", client, glue_table_name(conn, name))
 }
 
 # The names of the columns of a table, in order, as the table stores them.
