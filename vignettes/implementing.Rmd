@@ -476,3 +476,6 @@ so such tests get TODO entries too until both are converted.
 57. [#196](https://github.com/r-dbi/RKazam/pull/196):
    convert `dbBegin()`: `glue_begin()` calls the client verb `begin` through `glue_call()`, and the new `duckdb_client_begin()` sends `BEGIN TRANSACTION`, refusing a nested one with the Kazam server's message after asking `duckdb_client_in_transaction()`, because a nested `BEGIN` would abort duckdb's active transaction.
    Added TODO skip args for the transaction tests that would skip at `dbCommit()` or `dbRollback()` with a transaction open on the shared connection, `begin_write_commit` among them.
+58. [#197](https://github.com/r-dbi/RKazam/pull/197):
+   convert `dbCommit()`: `glue_commit()` calls the client verb `commit` through `glue_call()`, and the new `duckdb_client_commit()` sends `COMMIT`, after asking `duckdb_client_in_transaction()` so that a commit without a transaction fails with the Kazam server's message and a transaction aborted by an error is not silently rolled back.
+   Removed the `dbCommit()` group of TODO skip args, `begin_write_commit` included; the `dbRollback()` group remains.
