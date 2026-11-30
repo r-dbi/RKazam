@@ -162,6 +162,7 @@ glue_list_tables <- function(conn) {
 # (as for table names, see glue_table_name()),
 # so a duckdb connection lists its objects the same way,
 # and the objects always agree with dbListTables(), as DBI requires.
+# A prefix is only validated here and never sent to the engine.
 glue_list_objects <- function(conn, prefix = NULL) {
   client <- glue_client(conn)
   if (is.null(prefix)) {
