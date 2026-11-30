@@ -234,6 +234,23 @@ glue_bind <- function(res, params) {
   invisible(res)
 }
 
+# Binds values given as an Arrow array stream (nanoarrow), for dbBindArrow():
+# one column per placeholder, one row per set of values.
+# nanoarrow converts the stream to a data frame of R vectors,
+# which are then bound like the `params` of dbBind(), see glue_bind().
+# 64-bit integers arrive as doubles, which the server stores BIGINT as anyway.
+# Every column of an Arrow stream has a name: for positional placeholders
+# DBI asks for empty names, other names are an error, as in dbBind().
+glue_bind_arrow <- function(res, params) {
+  glue_require_nanoarrow()
+  stream <- nanoarrow::as_nanoarrow_array_stream(params)
+  values <- as.list(nanoarrow::convert_array_stream(stream))
+  if (all(names(values) == "")) {
+    names(values) <- NULL
+  }
+  glue_bind(res, values)
+}
+
 # Checks `params` as the DBI specification asks, converts each element
 # to a typed value for the client, see glue_param(), then binds and executes.
 # `params` is a list with one element per placeholder,

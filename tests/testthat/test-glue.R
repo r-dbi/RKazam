@@ -795,3 +795,22 @@ test_that("dbBind() on an Arrow result binds data frame parameters", {
   DBI::dbClearResult(res)
   expect_error(DBI::dbBind(res, list(1L)), "cleared")
 })
+
+test_that("dbBindArrow() on an Arrow result binds an Arrow stream", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a, ? AS b")
+  params <- structure(data.frame(1:2, c("x", "y")), names = c("", ""))
+  stream <- nanoarrow::as_nanoarrow_array_stream(params)
+  expect_identical(DBI::dbBindArrow(res, stream), res)
+  expect_identical(
+    as.data.frame(DBI::dbFetchArrow(res)),
+    data.frame(a = 1:2, b = c("x", "y"))
+  )
+  named <- nanoarrow::as_nanoarrow_array_stream(data.frame(x = 1L, y = "z"))
+  expect_error(DBI::dbBindArrow(res, named), "must not be named")
+  DBI::dbClearResult(res)
+  stream <- nanoarrow::as_nanoarrow_array_stream(params)
+  expect_error(DBI::dbBindArrow(res, stream), "cleared")
+})
