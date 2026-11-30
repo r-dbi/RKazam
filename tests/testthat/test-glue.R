@@ -273,6 +273,20 @@ test_that("the duckdb engine returns 64-bit integers exactly, as `bigint` asks",
   expect_identical(fetch_bigint("integer"), c(NA_integer_, NA_integer_))
   expect_warning(out <- fetch_bigint("numeric"), "2\\^53")
   expect_identical(out, c(1234567890123456789, NA))
+
+  # bit64 uses the bit pattern of -2^63 for NA, so that value is lost.
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb", bigint = "character")
+  res <- DBI::dbSendQuery(
+    con,
+    paste(
+      "SELECT CAST(-9223372036854775808 AS BIGINT) AS a,",
+      "CAST(-9223372036854775807 AS BIGINT) AS b"
+    )
+  )
+  df <- DBI::dbFetch(res)
+  expect_identical(df$a, NA_character_)
+  expect_identical(df$b, "-9223372036854775807")
+  expect_warning(DBI::dbDisconnect(con), "open result")
 })
 
 test_that("dbFetch() fetches partially and checks `n`", {
