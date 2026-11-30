@@ -498,9 +498,12 @@ test_that("dbListObjects() lists tables as Ids, none of them a prefix", {
   expect_identical(objects$is_prefix, c(FALSE, FALSE))
   # Kazam has no schemas, so nothing lies below a prefix.
   expect_identical(nrow(dbListObjects(con, prefix = Id(schema = "s"))), 0L)
+  expect_identical(nrow(dbListObjects(con, prefix = "s")), 0L)
+  expect_error(dbListObjects(con, prefix = 1), "SQL, Id, or character")
   dbDisconnect(con)
   on.exit()
   expect_error(dbListObjects(con), "closed")
+  expect_error(dbListObjects(con, prefix = Id(schema = "s")), "closed")
 })
 
 test_that("dbExistsTable() accepts plain, quoted, and Id names", {
