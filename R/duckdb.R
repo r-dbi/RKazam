@@ -440,6 +440,14 @@ duckdb_client_has_completed <- function(stmt) {
   stmt$completed
 }
 
+# Like kazam_client_statement_is_open(), tells whether a statement handle
+# can still be used: it has not been finalized, and its connection is open.
+# duckdb invalidates its results when the connection closes, so checking the
+# connection covers that too. Like dbIsValid(), this never fails.
+duckdb_client_statement_is_open <- function(stmt) {
+  !is.null(stmt$result) && duckdb_client_is_open(stmt$connection)
+}
+
 # A column as duckdb converted it, in the storage that the Kazam client uses
 # for its type, see kazam_server_types, with one exception:
 # BIGINT stays a 64-bit integer (integer64 from the bit64 package)
