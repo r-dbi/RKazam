@@ -249,9 +249,15 @@ duckdb_client_table_exists <- function(con, name) {
 # A statement such as DESCRIBE would also accept names that are not tables,
 # e.g. a file name ("data.csv") or URL that duckdb would read,
 # a table function, or a system view such as "pg_class".
-# Among several tables of that name (regardless of case), the temporary one
+# Names match regardless of ASCII case only, as duckdb resolves them
+# (see duckdb_client_fold_case()): SQL's lower() would also fold "É" to "é".
+# Among several tables of that name, the temporary one
 # comes first, then the schemas in the order of the search path,
 # as duckdb's own name resolution does.
+# Every sort key states its direction and the place of NULLs, because
+# `SET default_order` and `SET default_null_order` change the defaults,
+# and the names are compared with the byte-wise collation "c",
+# because `SET default_collation = 'nocase'` would fold all case again.
 # current_schemas(false) gives that order (current_schemas(true) starts with
 # the "main" of the temporary database); schemas that duckdb searches
 # in addition, such as "main", come after them.
@@ -271,15 +277,25 @@ duckdb_client_table_columns <- function(con, name) {
     "database_name = 'temp' AS temporary,",
     "list_position(current_schemas(false), schema_name) AS position",
     "FROM duckdb_columns()",
-    "WHERE NOT internal AND lower(table_name) = lower(?) AND (",
+    "WHERE NOT internal AND",
+    "translate(table_name, ?, ?) COLLATE c = ? AND (",
     "(database_name = 'temp' AND schema_name = 'main') OR",
     "(database_name = current_database()",
     "AND list_contains(current_schemas(true), schema_name))",
     ")",
-    "ORDER BY temporary DESC, position, schema_name, column_index"
+    "ORDER BY temporary DESC NULLS LAST, position ASC NULLS LAST,",
+    "schema_name ASC NULLS LAST, column_index ASC NULLS LAST"
   )
   columns <- duckdb_client_rethrow(
-    DBI::dbGetQuery(con$connection, sql, params = list(name))
+    DBI::dbGetQuery(
+      con$connection,
+      sql,
+      params = list(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        "abcdefghijklmnopqrstuvwxyz",
+        duckdb_client_fold_case(name)
+      )
+    )
   )
   if (nrow(columns) == 0L) {
     stop("Table not found: ", name, call. = FALSE)
