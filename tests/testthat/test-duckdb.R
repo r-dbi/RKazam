@@ -1341,6 +1341,43 @@ test_that("duckdb_client_table_columns() folds ASCII case only", {
   expect_identical(duckdb_client_table_columns(con, "\u00e9A")$names, "lower")
 })
 
+test_that("duckdb catalog verbs match schema names regardless of ASCII case only", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.u (x INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE t (m INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.t (s INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA \"\u00c9\"")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00c9\".w (e INTEGER)")
+  # duckdb's own resolution is the reference: "S" searches the schema "s".
+  DBI::dbExecute(con$connection, "SET search_path = 'S'")
+  for (table in c("u", "t")) {
+    expect_identical(
+      duckdb_client_table_columns(con, table)$names,
+      names(DBI::dbGetQuery(con$connection, paste("SELECT * FROM", table)))
+    )
+  }
+  expect_identical(duckdb_client_table_columns(con, "t")$names, "s")
+  expect_true(duckdb_client_table_exists(con, "u"))
+  expect_setequal(duckdb_client_tables(con), c("t", "u"))
+  # A non-ASCII schema name is not folded, also with a case-insensitive
+  # default collation.
+  DBI::dbExecute(con$connection, "CREATE SCHEMA \"\u00e9\"")
+  DBI::dbExecute(con$connection, "SET default_collation = 'nocase'")
+  DBI::dbExecute(con$connection, "SET search_path = '\u00e9'")
+  expect_error(
+    DBI::dbGetQuery(con$connection, "SELECT * FROM w"),
+    "does not exist"
+  )
+  expect_false(duckdb_client_table_exists(con, "w"))
+  expect_error(duckdb_client_table_columns(con, "w"), "not found")
+  DBI::dbExecute(con$connection, "SET search_path = '\u00c9'")
+  expect_true(duckdb_client_table_exists(con, "w"))
+  expect_identical(duckdb_client_table_columns(con, "W")$names, "e")
+})
+
 test_that("duckdb_client_table_columns() only describes tables and views", {
   skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
