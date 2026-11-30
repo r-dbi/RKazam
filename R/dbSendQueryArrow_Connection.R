@@ -14,5 +14,9 @@ dbSendQueryArrow_KazamConnection <- function(conn, statement, ..., params = NULL
   )
 }
 #' @rdname DBI
+# The generic dispatches on `conn` and `statement`, so roxygen2 names this method
+# `KazamConnection,ANY`, but R registers it as `KazamConnection`:
+# both aliases keep R CMD check from calling the method undocumented.
+#' @aliases dbSendQueryArrow,KazamConnection-method
 #' @export
 setMethod("dbSendQueryArrow", "KazamConnection", dbSendQueryArrow_KazamConnection)

@@ -117,6 +117,7 @@
 \alias{dbRollback_KazamConnection}
 \alias{dbRollback,KazamConnection-method}
 \alias{dbSendQueryArrow_KazamConnection}
+\alias{dbSendQueryArrow,KazamConnection,ANY-method}
 \alias{dbSendQueryArrow,KazamConnection-method}
 \alias{dbSendQuery_KazamConnection_character}
 \alias{dbSendQuery,KazamConnection,character-method}
@@ -226,7 +227,7 @@
 
 \S4method{dbRollback}{KazamConnection}(conn, ...)
 
-\S4method{dbSendQueryArrow}{KazamConnection}(conn, statement, ..., params = NULL)
+\S4method{dbSendQueryArrow}{KazamConnection,ANY}(conn, statement, ..., params = NULL)
 
 \S4method{dbSendQuery}{KazamConnection,character}(conn, statement, ..., params = NULL)
 
