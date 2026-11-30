@@ -497,6 +497,40 @@ test_that("dbIsValid() on a duckdb result follows clearing and disconnecting", {
   expect_false(DBI::dbIsValid(res))
 })
 
+test_that("duckdb_client_sql() returns the prepared SQL until finalized", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(con, "SELECT 1 AS a")
+  expect_identical(duckdb_client_sql(stmt), "SELECT 1 AS a")
+  duckdb_client_finalize(stmt)
+  expect_error(duckdb_client_sql(stmt), "finalized")
+})
+
+test_that("dbGetStatement() on a duckdb result returns the SQL until cleared", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
+  expect_identical(DBI::dbGetStatement(res), "SELECT 1 AS a")
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetStatement(res), "cleared")
+
+  res <- DBI::dbSendStatement(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  expect_identical(
+    DBI::dbGetStatement(res),
+    "CREATE TEMPORARY TABLE t (a INTEGER)"
+  )
+  DBI::dbClearResult(res)
+
+  # Arrow results share the glue.
+  skip_if_not_installed("nanoarrow")
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_identical(DBI::dbGetStatement(res), "SELECT 1 AS a")
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetStatement(res), "cleared")
+})
+
 test_that("duckdb_client_column_value() turns factors into strings", {
   expect_identical(duckdb_client_column_value("VARCHAR", factor("a")), "a")
   expect_identical(duckdb_client_column_value("INTEGER", 1L), 1L)
