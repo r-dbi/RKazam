@@ -104,3 +104,86 @@ test_that("duckdb_client_types() lists duckdb's types, including Kazam's", {
   # Asked once per process.
   expect_identical(duckdb_client_cache$types, types)
 })
+
+test_that("duckdb_client_prepare() and duckdb_client_execute() describe a query", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(
+    con,
+    paste(
+      "SELECT 1 AS a, CAST(2 AS BIGINT) AS b, 1.5 AS c, 'x' AS d, TRUE AS e,",
+      "CAST('2020-01-01' AS DATE) AS f, CAST('12:00:00' AS TIME) AS g,",
+      "CAST('2020-01-01 12:00:00' AS TIMESTAMP) AS h, CAST(X'01' AS BLOB) AS i"
+    )
+  )
+  expect_s3_class(stmt, "duckdb_client_statement")
+  expect_identical(duckdb_client_n_params(stmt), 0L)
+  expect_null(stmt$columns)
+  expect_false(stmt$completed)
+
+  duckdb_client_execute(stmt)
+  expect_identical(stmt$columns$names, letters[1:9])
+  expect_identical(
+    stmt$columns$types,
+    c(
+      "INTEGER",
+      "BIGINT",
+      "DOUBLE",
+      "VARCHAR",
+      "BOOLEAN",
+      "DATE",
+      "TIME",
+      "TIMESTAMP",
+      "BLOB"
+    )
+  )
+  expect_false(stmt$completed)
+  expect_identical(stmt$rows_affected, 0L)
+
+  duckdb_client_finalize(stmt)
+  expect_null(stmt$result)
+  expect_silent(duckdb_client_finalize(stmt))
+  expect_error(duckdb_client_execute(stmt), "finalized")
+})
+
+test_that("duckdb_client_execute() runs a statement, also again", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
+  stmt <- duckdb_client_prepare(con, "INSERT INTO t VALUES (1), (2)")
+  duckdb_client_execute(stmt)
+  expect_identical(stmt$columns, list(names = character(), types = character()))
+  expect_true(stmt$completed)
+  expect_identical(stmt$rows_affected, 2L)
+
+  # duckdb ran it once when preparing, and once more now.
+  duckdb_client_execute(stmt)
+  expect_identical(stmt$rows_affected, 2L)
+  expect_identical(
+    DBI::dbGetQuery(con$connection, "SELECT * FROM t")$a,
+    c(1L, 2L, 1L, 2L)
+  )
+  duckdb_client_finalize(stmt)
+})
+
+test_that("duckdb_client_prepare() counts placeholders and refuses closed connections", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  stmt <- duckdb_client_prepare(con, "SELECT ? AS a, $2 AS b")
+  expect_identical(duckdb_client_n_params(stmt), 2L)
+  expect_error(duckdb_client_execute(stmt), "bind")
+  expect_error(duckdb_client_prepare(con, "SELLECT"), "SELLECT")
+
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_prepare(con, "SELECT 1"), "closed")
+  # Finalizing after the connection has closed does nothing.
+  expect_silent(duckdb_client_finalize(stmt))
+  expect_null(stmt$result)
+})
+
+test_that("duckdb_client_column_type() maps R classes back to type names", {
+  expect_identical(duckdb_client_column_type(factor("a")), "VARCHAR")
+  expect_error(duckdb_client_column_type(1i), "Unsupported duckdb column")
+})

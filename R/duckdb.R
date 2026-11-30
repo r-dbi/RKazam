@@ -43,7 +43,9 @@ duckdb_client_connect <- function(dbname) {
   con <- new.env(parent = emptyenv())
   con$dbname <- dbname
   con$private <- private
-  con$connection <- DBI::dbConnect(driver)
+  # 64-bit integers as integer64, so that a result tells BIGINT from DOUBLE,
+  # see duckdb_client_column_type(); the glue converts them as asked.
+  con$connection <- DBI::dbConnect(driver, bigint = "integer64")
   class(con) <- "duckdb_client_connection"
   con
 }
@@ -131,4 +133,129 @@ duckdb_client_types <- function() {
     duckdb_client_cache$types <- toupper(DBI::dbGetQuery(con, sql)$type_name)
   }
   duckdb_client_cache$types
+}
+
+# Statements -------------------------------------------------------------------
+
+# Like kazam_client_prepare(), prepares a statement and returns a handle,
+# an environment of class "duckdb_client_statement" with the same fields
+# as the Kazam client's, except that the duckdb result stands in for
+# the server's statement id: it is NULL once the statement has been finalized.
+# duckdb prepares the SQL when it is sent; a statement without placeholders
+# is also run right away and its rows are kept by duckdb until they are fetched,
+# so preparing and executing it cost one call to duckdb.
+# A statement with placeholders waits for values, as in the Kazam client.
+duckdb_client_prepare <- function(con, sql) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  stmt <- new.env(parent = emptyenv())
+  stmt$connection <- con
+  stmt$sql <- sql
+  stmt$result <- DBI::dbSendQuery(con$connection, sql)
+  # The prepared statement knows the number of its placeholders,
+  # as duckdb_nparams() does in duckdb's C API.
+  stmt$n_params <- stmt$result@stmt_lst$n_param
+  # Whether duckdb has run the statement since it was prepared or executed,
+  # see duckdb_client_execute().
+  stmt$fresh <- stmt$n_params == 0
+  stmt$columns <- NULL
+  stmt$completed <- FALSE
+  stmt$row_count <- 0L
+  stmt$rows_affected <- NA_integer_
+  class(stmt) <- "duckdb_client_statement"
+  stmt
+}
+
+# Like kazam_client_n_params().
+duckdb_client_n_params <- function(stmt) {
+  stmt$n_params
+}
+
+# Like kazam_client_execute(), runs the statement and describes its result.
+# For a statement without placeholders duckdb did that when preparing;
+# executing it again sends the SQL again, because duckdb runs
+# such a statement only once.
+# As for the Kazam client, a query reports its columns,
+# any other statement, such as INSERT, has none and is complete at once.
+duckdb_client_execute <- function(stmt) {
+  if (is.null(stmt$result)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  if (stmt$n_params > 0) {
+    stop("The duckdb client cannot bind values yet.", call. = FALSE)
+  }
+  if (!stmt$fresh) {
+    DBI::dbClearResult(stmt$result)
+    stmt$result <- NULL
+    stmt$result <- DBI::dbSendQuery(stmt$connection$connection, stmt$sql)
+  }
+  stmt$fresh <- FALSE
+
+  query <- identical(stmt$result@stmt_lst$return_type, "QUERY_RESULT")
+  if (query) {
+    # duckdb has converted the rows to R vectors already:
+    # their classes tell the SQL types, see duckdb_client_column_type().
+    rows <- stmt$result@env$resultset
+    stmt$columns <- list(
+      names = names(rows),
+      types = vapply(
+        rows,
+        duckdb_client_column_type,
+        character(1),
+        USE.NAMES = FALSE
+      )
+    )
+  } else {
+    stmt$columns <- list(names = character(), types = character())
+  }
+  stmt$completed <- !query
+  stmt$rows_affected <- as.integer(DBI::dbGetRowsAffected(stmt$result))
+  stmt$row_count <- 0L
+  invisible(stmt)
+}
+
+# The Kazam type name, see kazam_client_types(), of a column
+# that duckdb has converted to R.
+# The connection asks duckdb for 64-bit integers as integer64,
+# so that BIGINT can be told from DOUBLE.
+# The class of the R vector is only a proxy for the SQL type,
+# but it is the one that matters to the glue, which converts to R in turn.
+duckdb_client_column_type <- function(x) {
+  if (inherits(x, "integer64")) {
+    return("BIGINT")
+  }
+  if (inherits(x, "Date")) {
+    return("DATE")
+  }
+  if (inherits(x, "POSIXct")) {
+    return("TIMESTAMP")
+  }
+  if (inherits(x, "difftime")) {
+    return("TIME")
+  }
+  if (is.list(x)) {
+    return("BLOB")
+  }
+  if (is.factor(x)) {
+    return("VARCHAR")
+  }
+  switch(
+    typeof(x),
+    logical = "BOOLEAN",
+    integer = "INTEGER",
+    double = "DOUBLE",
+    character = "VARCHAR",
+    stop("Unsupported duckdb column: ", class(x)[[1]], call. = FALSE)
+  )
+}
+
+# Like kazam_client_finalize(), frees the result, which duckdb holds until then.
+# Finalizing again, or after the connection has been closed, does nothing.
+duckdb_client_finalize <- function(stmt) {
+  if (!is.null(stmt$result) && duckdb_client_is_open(stmt$connection)) {
+    DBI::dbClearResult(stmt$result)
+  }
+  stmt$result <- NULL
+  invisible(stmt)
 }
