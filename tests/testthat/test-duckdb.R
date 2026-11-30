@@ -658,3 +658,44 @@ test_that("an open duckdb result is finalized by the next query and by disconnec
   expect_warning(DBI::dbDisconnect(con), "open result set")
   expect_null(stmt2$result)
 })
+
+test_that("duckdb_client_rows_affected() reports changed rows until finalized", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(con, "CREATE TABLE t AS SELECT * FROM range(3)")
+  duckdb_client_execute(stmt)
+  expect_identical(duckdb_client_rows_affected(stmt), 3L)
+  duckdb_client_finalize(stmt)
+  expect_error(duckdb_client_rows_affected(stmt), "finalized")
+
+  # A query changes no rows.
+  stmt <- duckdb_client_prepare(con, "SELECT * FROM t")
+  duckdb_client_execute(stmt)
+  expect_identical(duckdb_client_rows_affected(stmt), 0L)
+  duckdb_client_finalize(stmt)
+})
+
+test_that("dbGetRowsAffected() on a duckdb result reports changed rows until cleared", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  res <- DBI::dbSendStatement(con, "INSERT INTO t VALUES (1), (2)")
+  expect_identical(DBI::dbGetRowsAffected(res), 2L)
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetRowsAffected(res), "cleared")
+  expect_identical(DBI::dbExecute(con, "DELETE FROM t WHERE a = 1"), 1L)
+
+  # A query changes no rows.
+  res <- DBI::dbSendQuery(con, "SELECT * FROM t")
+  expect_identical(DBI::dbGetRowsAffected(res), 0L)
+  DBI::dbClearResult(res)
+
+  # Arrow results share the glue.
+  skip_if_not_installed("nanoarrow")
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_identical(DBI::dbGetRowsAffected(res), 0L)
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetRowsAffected(res), "cleared")
+})
