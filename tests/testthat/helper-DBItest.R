@@ -77,9 +77,10 @@ make_duckdb_context <- function() {
       if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
       # The Arrow methods need nanoarrow, which is only suggested
       if (!requireNamespace("nanoarrow", quietly = TRUE)) "arrow_.*",
-      # The glue returns BIGINT as numeric by default (`bigint = "numeric"`),
-      # which as.character() writes in scientific notation,
-      # not as the full decimal representation this test expects
+      # With the default `bigint = "numeric"`, the glue returns BIGINT as a double,
+      # which loses precision beyond 2^53.
+      # Needed only while the default is numeric:
+      # a duckdb context with `bigint = "integer64"` would likely pass.
       "data_64_bit_lossless",
       # TODO: Remove when dbIsValid(Result) is converted to duckdb.
       # These tests skip there with a result open on the shared connection,
@@ -93,6 +94,7 @@ make_duckdb_context <- function() {
       "send_statement_immediate",
       "send_statement_trivial",
       "arrow_send_query_immediate",
+      # TODO: Remove when dbGetRowsAffected() is converted to duckdb.
       # The first part skips there after creating an empty table
       # that the other parts expect to hold rows.
       "table_visible_in_other_connection",

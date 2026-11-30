@@ -238,13 +238,106 @@ duckdb_client_execute <- function(stmt) {
 }
 
 # Whether `sql` holds more than one statement: a semicolon that is followed
-# by more than white space, outside of strings, quoted names, and comments.
+# by more than white space and comments.
+# The SQL is scanned once from left to right, as duckdb's lexer does,
+# so that a semicolon, a quote, or a comment marker inside one construct
+# does not count for another: 'strings' and E'strings' (with \ escapes),
+# "quoted names" (a doubled quote stands for itself in both),
+# -- comments to the end of the line, /* nested /* comments */ */,
+# and $$dollar$$ or $tag$dollar$tag$ quotes.
+# An unterminated construct counts as a single statement:
+# duckdb then reports the syntax error.
 duckdb_client_is_multi_statement <- function(sql) {
-  code <- gsub("'([^']|'')*'", "''", sql)
-  code <- gsub('"([^"]|"")*"', '""', code)
-  code <- gsub("--[^\n]*", "", code)
-  code <- gsub("/\\*.*?\\*/", "", code, perl = TRUE)
-  grepl(";\\s*\\S", code)
+  chars <- strsplit(sql, "")[[1]]
+  n <- length(chars)
+  at <- function(i, text) {
+    identical(substr(sql, i, i + nchar(text) - 1), text)
+  }
+  # The position just after the closing `quote` of a construct whose content
+  # starts at `i`, or NA if it is unterminated.
+  # A doubled quote stands for itself; in E'strings', so does \'.
+  skip_quoted <- function(i, quote, backslash = FALSE) {
+    while (i <= n) {
+      if (backslash && chars[[i]] == "\\") {
+        i <- i + 2
+      } else if (chars[[i]] == quote) {
+        if (i < n && chars[[i + 1]] == quote) {
+          i <- i + 2
+        } else {
+          return(i + 1)
+        }
+      } else {
+        i <- i + 1
+      }
+    }
+    NA
+  }
+
+  semicolon <- FALSE
+  i <- 1
+  while (!is.na(i) && i <= n) {
+    char <- chars[[i]]
+    if (at(i, "--")) {
+      newline <- regexpr("\n", substr(sql, i, n), fixed = TRUE)
+      i <- if (newline < 0) n + 1 else i + newline
+    } else if (at(i, "/*")) {
+      depth <- 1
+      i <- i + 2
+      while (depth > 0 && i <= n) {
+        if (at(i, "/*")) {
+          depth <- depth + 1
+          i <- i + 2
+        } else if (at(i, "*/")) {
+          depth <- depth - 1
+          i <- i + 2
+        } else {
+          i <- i + 1
+        }
+      }
+      if (depth > 0) {
+        return(FALSE)
+      }
+    } else if (grepl("\\s", char) || (semicolon && char == ";")) {
+      # Empty statements between semicolons do not count.
+      i <- i + 1
+    } else if (semicolon) {
+      return(TRUE)
+    } else if (char == ";") {
+      semicolon <- TRUE
+      i <- i + 1
+    } else if (char == "'" || char == '"') {
+      i <- skip_quoted(i + 1, char)
+    } else if (
+      char %in%
+        c("E", "e") &&
+        i < n &&
+        chars[[i + 1]] == "'" &&
+        (i == 1 || !grepl("[[:alnum:]_$]", chars[[i - 1]]))
+    ) {
+      i <- skip_quoted(i + 2, "'", backslash = TRUE)
+    } else if (
+      char == "$" && (i == 1 || !grepl("[[:alnum:]_]", chars[[i - 1]]))
+    ) {
+      # A tag does not start with a digit, so $1 is a placeholder.
+      tag <- regmatches(
+        substr(sql, i, n),
+        regexpr("^\\$([A-Za-z_][A-Za-z0-9_]*)?\\$", substr(sql, i, n))
+      )
+      if (length(tag) == 0) {
+        i <- i + 1
+      } else {
+        rest <- substr(sql, i + nchar(tag), n)
+        end <- regexpr(tag, rest, fixed = TRUE)
+        if (end < 0) {
+          return(FALSE)
+        }
+        i <- i + nchar(tag) + end + nchar(tag) - 1
+      }
+    } else {
+      i <- i + 1
+    }
+  }
+  FALSE
 }
 
 # The names and Kazam types, see kazam_client_types(), of the columns
