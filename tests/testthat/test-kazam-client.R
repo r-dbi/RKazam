@@ -277,6 +277,35 @@ test_that("kazam_client_table_exists() asks the server about a table", {
   expect_error(kazam_client_table_exists(con, "t"), "not open")
 })
 
+test_that("kazam_client_drop_table() sends Kazam's DROP statement", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  kazam_client_exec(con, "CREATE TABLE \"with \"\"quotes\"\"\" (a INTEGER)")
+  kazam_client_exec(con, "CREATE TABLE t (a INTEGER)")
+  kazam_client_exec(con, "CREATE TEMPORARY TABLE t (b INTEGER)")
+
+  # The name is quoted by the client, quotes inside included.
+  kazam_client_drop_table(con, "with \"quotes\"")
+  expect_false(kazam_client_table_exists(con, "with \"quotes\""))
+
+  # A bare name finds the temporary table first, regardless of case.
+  kazam_client_drop_table(con, "T")
+  expect_identical(kazam_client_table_columns(con, "t")$names, "a")
+
+  # temporary = TRUE never reaches the shared table.
+  expect_error(kazam_client_drop_table(con, "t", temporary = TRUE), "not found")
+  kazam_client_drop_table(con, "t", temporary = TRUE, fail_if_missing = FALSE)
+  expect_true(kazam_client_table_exists(con, "t"))
+
+  kazam_client_drop_table(con, "t")
+  expect_error(kazam_client_drop_table(con, "t"), "not found")
+  kazam_client_drop_table(con, "t", fail_if_missing = FALSE)
+  expect_identical(kazam_client_tables(con), character())
+
+  kazam_client_disconnect(con)
+  expect_error(kazam_client_drop_table(con, "t"), "closed")
+})
+
 test_that("kazam_client_table_columns() describes a table", {
   con <- kazam_client_connect(":memory:")
   on.exit(kazam_client_disconnect(con))

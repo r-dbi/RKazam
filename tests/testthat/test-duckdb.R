@@ -1074,3 +1074,110 @@ test_that("dbExistsTable() on a duckdb connection matches the Kazam engine", {
     expect_error(DBI::dbExistsTable(con, "t"), "closed")
   }
 })
+
+test_that("duckdb_client_drop_table() drops the table that the name finds", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(
+    con$connection,
+    "CREATE TABLE \"with \"\"quotes\"\"\" (a INTEGER)"
+  )
+  DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE t (b INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT 1 AS a")
+
+  # The name is quoted by duckdb, quotes inside included.
+  duckdb_client_drop_table(con, "with \"quotes\"")
+  expect_false(duckdb_client_table_exists(con, "with \"quotes\""))
+
+  # A bare name finds the temporary table first, regardless of case,
+  # as in duckdb_client_tables() and in the Kazam server.
+  duckdb_client_drop_table(con, "T")
+  expect_true(duckdb_client_table_exists(con, "t"))
+  expect_identical(
+    names(DBI::dbGetQuery(con$connection, "SELECT * FROM t")),
+    "a"
+  )
+
+  # temporary = TRUE never reaches the table of the current database.
+  expect_error(
+    duckdb_client_drop_table(con, "t", temporary = TRUE),
+    "does not exist"
+  )
+  duckdb_client_drop_table(con, "t", temporary = TRUE, fail_if_missing = FALSE)
+  expect_true(duckdb_client_table_exists(con, "t"))
+
+  duckdb_client_drop_table(con, "t")
+  expect_false(duckdb_client_table_exists(con, "t"))
+  expect_error(duckdb_client_drop_table(con, "t"), "does not exist")
+  duckdb_client_drop_table(con, "t", fail_if_missing = FALSE)
+
+  # A view exists, but is not a table to drop.
+  expect_error(duckdb_client_drop_table(con, "v"), "View")
+  expect_true(duckdb_client_table_exists(con, "v"))
+
+  expect_error(duckdb_client_drop_table(con, NA_character_), "single string")
+  expect_error(duckdb_client_drop_table(con, c("a", "b")), "single string")
+
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_drop_table(con, "t"), "closed")
+})
+
+test_that("duckdb_client_drop_table() follows the search path", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.st (a INTEGER)")
+  # Off the search path, the name does not find the table,
+  # which duckdb_client_table_exists() agrees with.
+  expect_false(duckdb_client_table_exists(con, "st"))
+  expect_error(duckdb_client_drop_table(con, "st"), "does not exist")
+  DBI::dbExecute(con$connection, "SET search_path = 's,main'")
+  expect_true(duckdb_client_table_exists(con, "st"))
+  duckdb_client_drop_table(con, "ST")
+  expect_false(duckdb_client_table_exists(con, "st"))
+})
+
+test_that("dbRemoveTable() on a duckdb connection matches the Kazam engine", {
+  skip_if_not_installed("duckdb")
+  # Every connection is closed at the end, also if an expectation fails.
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    },
+    add = TRUE
+  )
+  tables <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    cons[[engine]] <- con
+    DBI::dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TABLE b (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TABLE t (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+    expect_true(DBI::dbRemoveTable(con, "t", temporary = TRUE))
+    expect_error(DBI::dbRemoveTable(con, "t", temporary = TRUE))
+    expect_invisible(DBI::dbRemoveTable(
+      con,
+      "t",
+      temporary = TRUE,
+      fail_if_missing = FALSE
+    ))
+    tables[[engine]] <- DBI::dbListTables(con)
+    expect_identical(tables[[engine]], sort(c("b", "My Table", "t")))
+    expect_true(DBI::dbRemoveTable(
+      con,
+      DBI::dbQuoteIdentifier(con, "My Table")
+    ))
+    expect_true(DBI::dbRemoveTable(con, DBI::Id(table = "T")))
+    expect_identical(DBI::dbListTables(con), "b")
+    expect_error(DBI::dbRemoveTable(con, ""), "must not be empty")
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbRemoveTable(con, "b"), "closed")
+  }
+  # The same order for both engines, whatever the locale.
+  expect_identical(tables$duckdb, tables$kazam)
+})

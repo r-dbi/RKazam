@@ -155,6 +155,36 @@ kazam_client_table_columns <- function(con, name) {
   list(names = reply$names, types = reply$types)
 }
 
+# Removes a table by sending a DROP statement, which the server parses
+# like any other; the client only writes the SQL, as database toolkits do
+# for their "drop table" commands.
+# `temporary = TRUE` removes only a temporary table, which Kazam,
+# like MySQL, writes DROP TEMPORARY TABLE;
+# otherwise the server resolves the name as statements do
+# (regardless of case, temporary tables first).
+# `fail_if_missing = FALSE` adds IF EXISTS, so a missing table is no error.
+kazam_client_drop_table <- function(
+  con,
+  name,
+  temporary = FALSE,
+  fail_if_missing = TRUE
+) {
+  sql <- paste0(
+    "DROP ",
+    if (temporary) "TEMPORARY ",
+    "TABLE ",
+    if (!fail_if_missing) "IF EXISTS ",
+    kazam_client_quote_identifier(name)
+  )
+  kazam_client_exec(con, sql)
+}
+
+# Like PQescapeIdentifier() in libpq, quotes a name for use in SQL:
+# double quotes around it, and each double quote inside written twice.
+kazam_client_quote_identifier <- function(name) {
+  paste0('"', gsub('"', '""', name, fixed = TRUE), '"')
+}
+
 # Statements -------------------------------------------------------------------
 
 # Like PQprepare() in libpq or sqlite3_prepare_v2() in SQLite,

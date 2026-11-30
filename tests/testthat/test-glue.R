@@ -653,6 +653,19 @@ test_that("dbExistsTable() accepts plain, quoted, and Id names", {
   expect_error(dbExistsTable(con, "My Table"), "closed")
 })
 
+test_that("dbRemoveTable() validates its options", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a INTEGER)")
+  expect_error(dbRemoveTable(con, "t", temporary = NA), "`temporary`")
+  expect_error(dbRemoveTable(con, "t", temporary = c(TRUE, FALSE)), "`temporary`")
+  expect_error(dbRemoveTable(con, "t", fail_if_missing = "no"), "`fail_if_missing`")
+  expect_error(dbRemoveTable(con, Id(schema = "s", table = "t")), "schemas")
+  expect_true(dbExistsTable(con, "t"))
+  expect_true(dbRemoveTable(con, "t"))
+  expect_false(dbExistsTable(con, "t"))
+})
+
 test_that("dbWriteTable(append = TRUE) creates a missing table", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
