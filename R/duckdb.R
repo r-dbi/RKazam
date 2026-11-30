@@ -53,11 +53,17 @@ duckdb_client_connect <- function(dbname) {
 # Called when the package is unloaded, so that no instance outlives the code
 # that knows about it.
 duckdb_client_close_databases <- function() {
-  for (name in ls(duckdb_client_databases)) {
+  # all.names: a database may be named like a hidden file, e.g. ".cache".
+  for (name in ls(duckdb_client_databases, all.names = TRUE)) {
     keeper <- get(name, envir = duckdb_client_databases)$keeper
-    if (DBI::dbIsValid(keeper)) {
-      DBI::dbDisconnect(keeper, shutdown = TRUE)
-    }
+    # Unloading must not fail, so a database that cannot be shut down
+    # (e.g. because duckdb itself is already unloaded) is only forgotten.
+    tryCatch(
+      if (DBI::dbIsValid(keeper)) {
+        DBI::dbDisconnect(keeper, shutdown = TRUE)
+      },
+      error = function(e) NULL
+    )
     rm(list = name, envir = duckdb_client_databases)
   }
 }

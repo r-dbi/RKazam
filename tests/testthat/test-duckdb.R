@@ -79,3 +79,17 @@ test_that("duckdb_client_dbname() remembers the name of the database", {
   on.exit(duckdb_client_disconnect(private), add = TRUE)
   expect_identical(duckdb_client_dbname(private), ":memory:")
 })
+
+test_that("duckdb_client_close_databases() also closes hidden names and survives errors", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(".test-duckdb-hidden")
+  duckdb_client_disconnect(con)
+  # A database whose keeper cannot be closed must not stop the others.
+  assign(
+    "test-duckdb-broken",
+    list(keeper = structure(list(), class = "not_a_connection")),
+    envir = duckdb_client_databases
+  )
+  expect_silent(duckdb_client_close_databases())
+  expect_identical(ls(duckdb_client_databases, all.names = TRUE), character())
+})
