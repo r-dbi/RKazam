@@ -183,9 +183,68 @@ test_that("duckdb_client_prepare() counts placeholders and refuses closed connec
   expect_null(stmt$result)
 })
 
-test_that("duckdb_client_column_type() maps R classes back to type names", {
-  expect_identical(duckdb_client_column_type(factor("a")), "VARCHAR")
-  expect_error(duckdb_client_column_type(1i), "Unsupported duckdb column")
+test_that("duckdb_client_type() maps duckdb's types to Kazam's or refuses", {
+  expect_identical(duckdb_client_type("DECIMAL(2,1)"), "DOUBLE")
+  expect_identical(duckdb_client_type("SMALLINT"), "INTEGER")
+  expect_identical(duckdb_client_type('"NULL"'), "INTEGER")
+  expect_identical(duckdb_client_type("ENUM('a', 'b')"), "VARCHAR")
+  expect_identical(duckdb_client_type("TIMESTAMP WITH TIME ZONE"), "TIMESTAMP")
+  expect_identical(duckdb_client_type("TIME WITH TIME ZONE"), "TIME")
+  expect_error(duckdb_client_type("INTERVAL"), "Unsupported duckdb column type")
+  expect_error(
+    duckdb_client_type("INTEGER[]"),
+    "Unsupported duckdb column type"
+  )
+})
+
+test_that("duckdb_client_execute() refuses columns without a Kazam type", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  for (sql in c("SELECT INTERVAL 1 HOUR AS a", "SELECT [1, 2] AS a")) {
+    stmt <- duckdb_client_prepare(con, sql)
+    expect_error(duckdb_client_execute(stmt), "Unsupported duckdb column type")
+    duckdb_client_finalize(stmt)
+  }
+})
+
+test_that("BIGINT is described as such also without bit64", {
+  skip_if_not_installed("duckdb")
+  local_mocked_bindings(duckdb_client_bigint = function() "numeric")
+  con <- duckdb_client_connect(":memory:")
+  # add = TRUE keeps the clean-up of local_mocked_bindings().
+  on.exit(duckdb_client_disconnect(con), add = TRUE)
+  stmt <- duckdb_client_prepare(con, "SELECT CAST(2 AS BIGINT) AS a, 1.5 AS b")
+  duckdb_client_execute(stmt)
+  expect_identical(stmt$columns$types, c("BIGINT", "DOUBLE"))
+  expect_type(stmt$result@env$resultset$a, "double")
+  expect_false(inherits(stmt$result@env$resultset$a, "integer64"))
+  duckdb_client_finalize(stmt)
+})
+
+test_that("duckdb_client_bigint() asks for integer64 only with bit64", {
+  expect_identical(
+    duckdb_client_bigint(),
+    if (requireNamespace("bit64", quietly = TRUE)) "integer64" else "numeric"
+  )
+})
+
+test_that("duckdb's errors look like the Kazam client's", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  syntax <- tryCatch(duckdb_client_prepare(con, "SELLECT"), error = identity)
+  runtime <- tryCatch(
+    duckdb_client_prepare(con, "SELECT CAST('a' AS INTEGER)"),
+    error = identity
+  )
+  for (e in list(syntax, runtime)) {
+    expect_s3_class(e, "simpleError")
+    expect_null(conditionCall(e))
+    expect_no_match(conditionMessage(e), "Context|Error type")
+  }
+  expect_match(conditionMessage(syntax), "^Parser Error: .*SELLECT")
+  expect_match(conditionMessage(runtime), "^Conversion Error: ")
 })
 
 test_that("duckdb_client_fetch() returns typed columns in chunks", {

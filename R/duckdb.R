@@ -43,9 +43,7 @@ duckdb_client_connect <- function(dbname) {
   con <- new.env(parent = emptyenv())
   con$dbname <- dbname
   con$private <- private
-  # 64-bit integers as integer64, so that a result tells BIGINT from DOUBLE,
-  # see duckdb_client_column_type(); the glue converts them as asked.
-  con$connection <- DBI::dbConnect(driver, bigint = "integer64")
+  con$connection <- DBI::dbConnect(driver, bigint = duckdb_client_bigint())
   class(con) <- "duckdb_client_connection"
   con
 }
@@ -79,6 +77,27 @@ duckdb_client_close_databases <- function() {
 # in the user's home directory, which a test run must not touch.
 duckdb_client_driver <- function() {
   duckdb::duckdb(shared_home = FALSE)
+}
+
+# How duckdb returns 64-bit integers to R: exactly, as integer64,
+# if the suggested bit64 package is installed, otherwise as doubles,
+# which are exact only up to 2^53. The glue converts them as asked.
+# The SQL types of a result do not depend on this,
+# see duckdb_client_describe().
+duckdb_client_bigint <- function() {
+  if (requireNamespace("bit64", quietly = TRUE)) "integer64" else "numeric"
+}
+
+# Runs `code`, which calls duckdb, and turns duckdb's errors into errors
+# that look like the Kazam client's: only the message of the database,
+# without the R call and without the lines that tell where in duckdb's
+# R bindings the error was raised ("Context:") and its "Error type:".
+duckdb_client_rethrow <- function(code) {
+  tryCatch(code, duckdb_error = function(e) {
+    lines <- strsplit(conditionMessage(e), "\n")[[1]]
+    lines <- lines[!grepl("^\\S* ?(Context|Error type): ", lines)]
+    stop(paste(lines, collapse = "\n"), call. = FALSE)
+  })
 }
 
 # Like kazam_client_is_open(), tells whether a connection handle can be used.
@@ -152,9 +171,11 @@ duckdb_client_prepare <- function(con, sql) {
   stmt <- new.env(parent = emptyenv())
   stmt$connection <- con
   stmt$sql <- sql
-  stmt$result <- DBI::dbSendQuery(con$connection, sql)
+  stmt$result <- duckdb_client_rethrow(DBI::dbSendQuery(con$connection, sql))
   # The prepared statement knows the number of its placeholders,
   # as duckdb_nparams() does in duckdb's C API.
+  # duckdb's R package offers no function for that: `stmt_lst` is internal
+  # to duckdb's result objects, as are `return_type` and `env` below.
   stmt$n_params <- stmt$result@stmt_lst$n_param
   # Whether duckdb has run the statement since it was prepared or executed,
   # see duckdb_client_execute().
@@ -188,24 +209,17 @@ duckdb_client_execute <- function(stmt) {
   if (!stmt$fresh) {
     DBI::dbClearResult(stmt$result)
     stmt$result <- NULL
-    stmt$result <- DBI::dbSendQuery(stmt$connection$connection, stmt$sql)
+    stmt$result <- duckdb_client_rethrow(
+      DBI::dbSendQuery(stmt$connection$connection, stmt$sql)
+    )
   }
   stmt$fresh <- FALSE
 
+  # Whether the statement returns rows: duckdb tells that by the kind
+  # of result it prepared, internal to its result objects like `n_param`.
   query <- identical(stmt$result@stmt_lst$return_type, "QUERY_RESULT")
   if (query) {
-    # duckdb has converted the rows to R vectors already:
-    # their classes tell the SQL types, see duckdb_client_column_type().
-    rows <- stmt$result@env$resultset
-    stmt$columns <- list(
-      names = names(rows),
-      types = vapply(
-        rows,
-        duckdb_client_column_type,
-        character(1),
-        USE.NAMES = FALSE
-      )
-    )
+    stmt$columns <- duckdb_client_describe(stmt)
   } else {
     stmt$columns <- list(names = character(), types = character())
   }
@@ -215,38 +229,62 @@ duckdb_client_execute <- function(stmt) {
   invisible(stmt)
 }
 
-# The Kazam type name, see kazam_client_types(), of a column
-# that duckdb has converted to R.
-# The connection asks duckdb for 64-bit integers as integer64,
-# so that BIGINT can be told from DOUBLE.
-# The class of the R vector is only a proxy for the SQL type,
-# but it is the one that matters to the glue, which converts to R in turn.
-duckdb_client_column_type <- function(x) {
-  if (inherits(x, "integer64")) {
-    return("BIGINT")
-  }
-  if (inherits(x, "Date")) {
-    return("DATE")
-  }
-  if (inherits(x, "POSIXct")) {
-    return("TIMESTAMP")
-  }
-  if (inherits(x, "difftime")) {
-    return("TIME")
-  }
-  if (is.list(x)) {
-    return("BLOB")
-  }
-  if (is.factor(x)) {
+# The names and Kazam types, see kazam_client_types(), of a query's columns.
+# The R vectors that duckdb returns do not tell the SQL types apart
+# (TIME and INTERVAL are both difftime, BLOB and LIST both lists,
+# BIGINT is double without bit64), but duckdb's DESCRIBE does,
+# without running the query.
+duckdb_client_describe <- function(stmt) {
+  sql <- paste("DESCRIBE", stmt$sql)
+  description <- duckdb_client_rethrow(
+    DBI::dbGetQuery(stmt$connection$connection, sql)
+  )
+  list(
+    names = description$column_name,
+    types = vapply(
+      description$column_type,
+      duckdb_client_type,
+      character(1),
+      USE.NAMES = FALSE
+    )
+  )
+}
+
+# The Kazam type of a column of duckdb's SQL type `type`:
+# the type itself, or the one of Kazam's types that duckdb returns
+# to R in the same way, e.g. DOUBLE for DECIMAL(2,1) and INTEGER for SMALLINT.
+# duckdb types the bare NULL literal as "NULL" and returns it as an integer.
+# Other types, such as INTERVAL or lists, have no counterpart in Kazam.
+duckdb_client_type <- function(type) {
+  base <- sub("\\(.*", "", type)
+  if (grepl("^ENUM", base)) {
     return("VARCHAR")
   }
   switch(
-    typeof(x),
-    logical = "BOOLEAN",
-    integer = "INTEGER",
-    double = "DOUBLE",
-    character = "VARCHAR",
-    stop("Unsupported duckdb column: ", class(x)[[1]], call. = FALSE)
+    base,
+    TINYINT = ,
+    SMALLINT = ,
+    UTINYINT = ,
+    USMALLINT = ,
+    INTEGER = ,
+    '"NULL"' = "INTEGER",
+    BIGINT = "BIGINT",
+    FLOAT = ,
+    DECIMAL = ,
+    HUGEINT = ,
+    UINTEGER = ,
+    UBIGINT = ,
+    DOUBLE = "DOUBLE",
+    BOOLEAN = "BOOLEAN",
+    VARCHAR = ,
+    UUID = "VARCHAR",
+    DATE = "DATE",
+    TIME = ,
+    "TIME WITH TIME ZONE" = "TIME",
+    TIMESTAMP = ,
+    "TIMESTAMP WITH TIME ZONE" = "TIMESTAMP",
+    BLOB = "BLOB",
+    stop("Unsupported duckdb column type: ", type, call. = FALSE)
   )
 }
 
