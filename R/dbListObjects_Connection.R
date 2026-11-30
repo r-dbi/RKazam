@@ -2,8 +2,7 @@
 #' @inheritParams DBI::dbListObjects
 #' @usage NULL
 dbListObjects_KazamConnection <- function(conn, prefix = NULL, ...) {
-  # TODO: Implement, remove skip() call
-  testthat::skip("Not yet implemented: dbListObjects(Connection)")
+  glue_list_objects(conn, prefix)
 }
 #' @rdname DBI
 #' @export

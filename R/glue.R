@@ -113,6 +113,31 @@ glue_list_tables <- function(conn) {
   kazam_client_tables(glue_client(conn))
 }
 
+# The objects that the connection sees, as dbListObjects() describes them:
+# a data frame with a list column `table` of Id objects
+# and a logical column `is_prefix`.
+# Kazam has no schemas, so every object is a table (temporary ones included),
+# named by an Id with only a table component, and none is a prefix.
+# For the same reason, nothing lies below a prefix:
+# any prefix gives an empty result, once the connection is known to be open.
+glue_list_objects <- function(conn, prefix = NULL) {
+  client <- glue_client(conn)
+  if (is.null(prefix)) {
+    tables <- kazam_client_tables(client)
+  } else {
+    # DBI asks for prefixes to be processed with dbUnquoteIdentifier(),
+    # which rejects anything that is not a valid identifier.
+    dbUnquoteIdentifier(conn, prefix)
+    tables <- character()
+  }
+  objects <- data.frame(
+    table = I(lapply(unname(tables), function(x) Id(table = x))),
+    stringsAsFactors = FALSE
+  )
+  objects$is_prefix <- rep_len(FALSE, nrow(objects))
+  objects
+}
+
 # Whether the connection sees a table of that name, temporary ones included.
 # DBI allows the name as a plain string, as SQL quoted by dbQuoteIdentifier(),
 # or as an Id; the server wants the plain name, so quoted names are unquoted.
