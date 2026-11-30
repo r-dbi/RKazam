@@ -1643,3 +1643,21 @@ test_that("dbCommit() works the same for both engines", {
   )
   expect_identical(seen$duckdb, seen$kazam)
 })
+
+test_that("dbCommit() refuses a transaction aborted by an error on duckdb", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "t", data.frame(a = 1L))
+  DBI::dbBegin(con)
+  DBI::dbAppendTable(con, "t", data.frame(a = 2L))
+  expect_error(DBI::dbGetQuery(con, "SELECT * FROM nope"))
+  # duckdb has aborted the transaction: a COMMIT would silently roll it back,
+  # so dbCommit() and dbBegin() raise duckdb's error instead.
+  expect_error(DBI::dbCommit(con), "aborted")
+  expect_error(DBI::dbBegin(con), "aborted")
+  # dbRollback() is not converted yet, so the test ends the transaction itself.
+  DBI::dbExecute(con, "ROLLBACK")
+  expect_identical(DBI::dbReadTable(con, "t"), data.frame(a = 1L))
+  expect_error(DBI::dbCommit(con), "No transaction is active.")
+})
