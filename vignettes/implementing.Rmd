@@ -321,3 +321,7 @@ and every later `dbBegin()` on that connection fails.
    implement `dbRollback()` through `glue_rollback()` and the new client verb `kazam_client_rollback()`, which sends the SQL statement `ROLLBACK`.
    The server discards the working copies, or reports an error without an active transaction, and `COMMIT` now matches table names regardless of case;
    DBI's default `dbWithTransaction()` works, and the `dbRollback()` group of default skip args is gone.
+27. [#166](https://github.com/r-dbi/RKazam/pull/166):
+   implement `dbSendQueryArrow()` through the same `glue_send_query()` as `dbSendQuery()`, also for `params =`, so that an Arrow result runs the same client statement and only fetching will differ.
+   `KazamResultArrow` gets a `state` slot from the glue, which `dbClearResult()` shares with data frame results;
+   two Arrow tests that now skip with an open result are skipped by default until `dbFetchArrow()` and `dbBind()` for Arrow results.

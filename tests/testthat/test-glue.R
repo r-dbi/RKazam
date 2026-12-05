@@ -591,3 +591,30 @@ test_that("dbRollback() discards the transaction's changes", {
   dbDisconnect(con)
   expect_error(dbRollback(con), "closed")
 })
+
+test_that("dbSendQueryArrow() runs the query like dbSendQuery(), in its own result state", {
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_s4_class(res, "KazamResultArrow")
+  expect_s3_class(res@state$statement, "kazam_statement")
+  expect_identical(con@state$result, res@state)
+  expect_error(
+    DBI::dbSendQueryArrow(con, c("SELECT 1", "SELECT 2")),
+    "single string"
+  )
+
+  # Only one result per connection, whichever kind it is.
+  expect_warning(res2 <- DBI::dbSendQuery(con, "SELECT 2 AS a"), "previous")
+  expect_null(res@state$statement)
+  DBI::dbClearResult(res2)
+
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a", params = list(1L))
+  statements <- kazam_server_session(con@state$client$session)$statements
+  id <- res@state$statement$id
+  expect_true(exists(id, envir = statements, inherits = FALSE))
+  expect_invisible(expect_true(DBI::dbClearResult(res)))
+  expect_false(exists(id, envir = statements, inherits = FALSE))
+  expect_null(con@state$result)
+  expect_warning(DBI::dbClearResult(res), "already been cleared")
+})
