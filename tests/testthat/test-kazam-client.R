@@ -142,3 +142,12 @@ test_that("a statement is open until finalized or disconnected", {
   kazam_client_disconnect(con)
   expect_false(kazam_client_statement_is_open(stmt))
 })
+
+test_that("a statement handle knows its SQL until finalized", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  stmt <- kazam_client_prepare(con, "SELECT 1 AS a")
+  expect_identical(kazam_client_sql(stmt), "SELECT 1 AS a")
+  kazam_client_finalize(stmt)
+  expect_error(kazam_client_sql(stmt), "finalized")
+})

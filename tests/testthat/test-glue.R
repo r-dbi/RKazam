@@ -282,3 +282,12 @@ test_that("dbIsValid() is TRUE for an open result, FALSE once cleared or closed"
   expect_warning(DBI::dbDisconnect(con), "open result")
   expect_false(DBI::dbIsValid(res2))
 })
+
+test_that("dbGetStatement() returns the SQL text and fails once cleared", {
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
+  expect_identical(DBI::dbGetStatement(res), "SELECT 1 AS a")
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetStatement(res), "cleared")
+})
