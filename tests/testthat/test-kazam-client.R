@@ -253,6 +253,18 @@ test_that("bound values are used by the next execution, which starts over", {
   expect_error(kazam_client_execute(stmt), "finalized")
 })
 
+test_that("kazam_client_bind() sends integer64 values as the server's doubles", {
+  skip_if_not_installed("bit64")
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  stmt <- kazam_client_prepare(con, "SELECT ? AS a")
+  value <- bit64::as.integer64(c(1, NA, 2^40))
+  kazam_client_bind(stmt, list(list(type = "BIGINT", value = value)))
+  kazam_client_execute(stmt)
+  expect_identical(kazam_client_fetch(stmt, -1)$columns, list(c(1, NA, 2^40)))
+  kazam_client_finalize(stmt)
+})
+
 test_that("kazam_client_tables() lists the tables of the connection", {
   con <- kazam_client_connect(":memory:")
   on.exit(kazam_client_disconnect(con))

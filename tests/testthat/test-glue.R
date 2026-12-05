@@ -541,6 +541,10 @@ test_that("glue_param() converts R vectors to typed values in server storage", {
     list(type = "BLOB", value = list(as.raw(1), NULL))
   )
   expect_error(glue_param(list(1)), "Can't map")
+  skip_if_not_installed("bit64")
+  # A 64-bit integer stays an integer64, the only exact form, for the client.
+  big <- bit64::as.integer64(c("9007199254740993", NA))
+  expect_identical(glue_param(I(big)), list(type = "BIGINT", value = big))
 })
 
 test_that("dbBind() checks params, and binding again starts over", {
@@ -1098,37 +1102,6 @@ test_that("the duckdb engine connects, validates, and disconnects through duckdb
   expect_false(duckdb_client_is_open(client))
   expect_false(DBI::dbIsValid(con))
   expect_warning(DBI::dbDisconnect(con), "already closed")
-})
-
-test_that("glue functions not yet converted skip for the duckdb engine", {
-  kazam <- glue_new_state()
-  kazam$engine <- "kazam"
-  expect_silent(glue_skip_if_duckdb(kazam, "dbX()"))
-  expect_silent(glue_skip_if_duckdb(glue_new_state(), "dbX()"))
-
-  duckdb <- glue_new_state()
-  duckdb$engine <- "duckdb"
-  expect_condition(
-    glue_skip_if_duckdb(duckdb, "dbX()"),
-    "Not yet converted to duckdb: dbX()",
-    class = "skip"
-  )
-})
-
-test_that("outside of tests, not yet converted glue functions are an error", {
-  old <- Sys.getenv("TESTTHAT")
-  Sys.setenv(TESTTHAT = "false")
-  on.exit(Sys.setenv(TESTTHAT = old))
-  expect_false(testthat::is_testing())
-
-  duckdb <- glue_new_state()
-  duckdb$engine <- "duckdb"
-  # An ordinary error, which try() and tryCatch(error = ) catch.
-  caught <- tryCatch(
-    glue_skip_if_duckdb(duckdb, "dbX()"),
-    error = function(e) conditionMessage(e)
-  )
-  expect_identical(caught, 'dbX() is not yet supported for engine = "duckdb".')
 })
 
 test_that("glue_call() dispatches to the client of the engine", {

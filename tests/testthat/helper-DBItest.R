@@ -60,9 +60,8 @@ make_kazam_context <- function() {
   )
 }
 
-# The same suite, run through the duckdb engine.
-# Methods whose glue has not been converted yet skip
-# ("Not yet converted to duckdb"), so only the entries below are needed.
+# The same suite, run through the duckdb engine,
+# with the entries below where the duckdb engine differs.
 make_duckdb_context <- function() {
   DBItest::make_context(
     Kazam(),

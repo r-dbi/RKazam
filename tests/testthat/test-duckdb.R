@@ -810,6 +810,9 @@ test_that("duckdb_client_param_value() turns server storage into R classes", {
     duckdb_client_param_value("BIGINT", 1),
     bit64::as.integer64(1)
   )
+  # An integer64 from glue_param() is bound as it is, exactly.
+  big <- bit64::as.integer64("9007199254740993")
+  expect_identical(duckdb_client_param_value("BIGINT", big), big)
 })
 
 test_that("dbBind() and params = on a duckdb connection match the Kazam engine", {
@@ -1959,4 +1962,119 @@ test_that("dbFetchArrow() of a statement returns no columns for both engines", {
     DBI::dbDisconnect(con)
     on.exit()
   }
+})
+
+test_that("dbBindArrow() binds the same values for both engines", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("nanoarrow")
+  skip_if_not_installed("blob")
+  values <- data.frame(
+    l = c(TRUE, NA, FALSE),
+    i = c(1L, NA, -2L),
+    x = c(1.5, NA, -0.25),
+    s = c("a", NA, "é"),
+    d = as.Date(c("2020-01-01", NA, "1969-12-31")),
+    ts = as.POSIXct(
+      c("2020-01-01 12:34:56", NA, "1960-06-30 00:00:01"),
+      tz = "UTC"
+    ),
+    b = blob::blob(as.raw(1:3), NULL, raw())
+  )
+  params <- structure(values, names = rep("", ncol(values)))
+  batch <- function(rows) nanoarrow::as_nanoarrow_array(params[rows, ])
+  sql <- "SELECT ? AS l, ? AS i, ? AS x, ? AS s, ? AS d, ? AS ts, ? AS b"
+  out <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    on.exit(DBI::dbDisconnect(con))
+    res <- DBI::dbSendQueryArrow(con, sql)
+    # Two batches of one stream, bound together, as one set of rows.
+    stream <- nanoarrow::basic_array_stream(list(batch(1:2), batch(3)))
+    expect_identical(DBI::dbBindArrow(res, stream), res)
+    out[[engine]] <- as.data.frame(DBI::dbFetchArrow(res))
+    expect_identical(DBI::dbGetRowCount(res), 3L)
+    # Binding an empty stream gives an empty result with the same columns.
+    DBI::dbBindArrow(res, nanoarrow::basic_array_stream(list(batch(0))))
+    expect_identical(nrow(as.data.frame(DBI::dbFetchArrow(res))), 0L)
+    named <- nanoarrow::as_nanoarrow_array_stream(values)
+    expect_error(DBI::dbBindArrow(res, named), "must not be named")
+    DBI::dbClearResult(res)
+    DBI::dbDisconnect(con)
+    on.exit()
+  }
+  expect_identical(out$duckdb, out$kazam)
+  expect_identical(out$duckdb$s, values$s)
+  expect_identical(as.numeric(out$duckdb$ts), as.numeric(values$ts))
+  expect_identical(as.list(out$duckdb$b), list(as.raw(1:3), NULL, raw()))
+})
+
+test_that("dbBindArrow() and dbBind() keep 64-bit integers exact on duckdb", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("nanoarrow")
+  skip_if_not_installed("bit64")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  x <- bit64::as.integer64(c("9007199254740993", "-9223372036854775807", NA))
+  expected <- c("9007199254740993", "-9223372036854775807", NA)
+  # Beyond 2^53, a double could not hold these values, so no warning either.
+  sql <- "SELECT CAST(? AS VARCHAR) AS a, ? AS b"
+  res <- DBI::dbSendQueryArrow(con, sql)
+  params <- structure(data.frame(x, x), names = c("", ""))
+  expect_silent(DBI::dbBindArrow(
+    res,
+    nanoarrow::as_nanoarrow_array_stream(params)
+  ))
+  stream <- DBI::dbFetchArrow(res)
+  expect_identical(
+    nanoarrow::infer_nanoarrow_schema(stream)$children$b$format,
+    "l"
+  )
+  out <- nanoarrow::convert_array_stream(
+    stream,
+    data.frame(a = character(), b = bit64::integer64())
+  )
+  expect_identical(out$a, expected)
+  expect_identical(as.character(out$b), expected)
+  DBI::dbClearResult(res)
+  # dbBind() binds integer64 exactly as well, see glue_param().
+  out <- expect_silent(DBI::dbGetQuery(
+    con,
+    "SELECT CAST(? AS VARCHAR) AS a",
+    params = list(x)
+  ))
+  expect_identical(out$a, expected)
+})
+
+test_that("dbBindArrow() binds a time as text on duckdb, as dbBind() does", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  times <- as.difftime(c(3661.5, NA), units = "secs")
+  params <- structure(data.frame(times), names = "")
+  stream <- function() nanoarrow::as_nanoarrow_array_stream(params)
+  # Where nothing asks for a TIME, the value stays text,
+  # see duckdb_client_param_value().
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? AS t")
+  DBI::dbBindArrow(res, stream())
+  expect_identical(as.data.frame(DBI::dbFetchArrow(res))$t, c("01:01:01.5", NA))
+  DBI::dbClearResult(res)
+  # duckdb casts the text wherever a TIME is expected.
+  res <- DBI::dbSendQueryArrow(con, "SELECT CAST(? AS TIME) AS t")
+  DBI::dbBindArrow(res, stream())
+  expect_identical(
+    as.numeric(as.data.frame(DBI::dbFetchArrow(res))$t),
+    c(3661.5, NA)
+  )
+  DBI::dbClearResult(res)
+  DBI::dbExecute(con, "CREATE TABLE t (a TIME)")
+  DBI::dbAppendTableArrow(
+    con,
+    "t",
+    nanoarrow::as_nanoarrow_array_stream(data.frame(a = times))
+  )
+  res <- DBI::dbSendQueryArrow(con, "SELECT COUNT(*) AS n FROM t WHERE a = ?")
+  DBI::dbBindArrow(res, stream())
+  expect_equal(as.data.frame(DBI::dbFetchArrow(res))$n, c(1, 0))
+  DBI::dbClearResult(res)
 })

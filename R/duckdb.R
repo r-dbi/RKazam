@@ -496,7 +496,8 @@ duckdb_client_bind <- function(stmt, params) {
 # from the storage of the Kazam server, see kazam_server_types:
 # days and seconds since 1970-01-01 UTC become dates and timestamps,
 # and BIGINT a 64-bit integer if bit64 is installed
-# (see duckdb_client_bigint()), else a double.
+# (see duckdb_client_bigint()), else a double;
+# an integer64 from the glue stays as it is.
 # A time of day, seconds since midnight, has no R class that duckdb binds as TIME:
 # duckdb binds a difftime as an INTERVAL, which it cannot cast to TIME or compare
 # with a TIME, e.g. in `INSERT INTO t VALUES (?)` or `WHERE a = ?`
@@ -521,7 +522,10 @@ duckdb_client_bind <- function(stmt, params) {
 duckdb_client_param_value <- function(type, value) {
   switch(
     type,
-    BIGINT = if (requireNamespace("bit64", quietly = TRUE)) {
+    # An integer64 is bound as it is, exactly, see glue_param().
+    BIGINT = if (inherits(value, "integer64")) {
+      value
+    } else if (requireNamespace("bit64", quietly = TRUE)) {
       bit64::as.integer64(value)
     } else {
       value

@@ -227,13 +227,22 @@ kazam_client_n_params <- function(stmt) {
 # which uses them the next time the statement is executed.
 # `params` is a list with one typed value per placeholder:
 # a list of a `type`, one of kazam_client_types(), and a `value`,
-# a vector in the storage the server uses for that type.
+# a vector in the storage the server uses for that type,
+# or for BIGINT an integer64 from the bit64 package.
 # Like executemany() in DB-API drivers, each value may hold many rows:
 # the server then executes the statement once per row.
 kazam_client_bind <- function(stmt, params) {
   if (is.null(stmt$id)) {
     stop("The statement has been finalized.", call. = FALSE)
   }
+  # The server stores BIGINT as a double; 64-bit integers from the bit64 package
+  # are converted here, exactly up to 2^53 (bit64 warns about the others).
+  params <- lapply(params, function(param) {
+    if (inherits(param$value, "integer64")) {
+      param$value <- as.double(param$value)
+    }
+    param
+  })
   kazam_client_request(
     stmt$connection$session,
     list(op = "bind", statement = stmt$id, params = params)
