@@ -333,3 +333,6 @@ and every later `dbBegin()` on that connection fails.
    implement `dbFetchArrowChunk()` through `glue_fetch_arrow_chunk()`, which fetches up to 1000 rows with one client fetch and converts them with the same `glue_arrow_array()` as `dbFetchArrow()`,
    so that every chunk, also the empty one after the last row, has the schema of the result.
    No skip args changed.
+30. [#169](https://github.com/r-dbi/RKazam/pull/169):
+   implement `dbIsValid()` for Arrow results through the same `glue_result_is_valid()` as for data frame results, since both share the client statement in their state.
+   `arrow_send_query_only_one_result_set` passes, so its default skip arg is gone.
