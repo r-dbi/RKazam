@@ -184,6 +184,30 @@ glue_exists_table <- function(conn, name) {
   glue_call(conn@state, "table_exists", client, glue_table_name(conn, name))
 }
 
+# Removes a table that the connection sees.
+# The name takes the same forms as in glue_exists_table().
+# Each client writes the statement in its engine's SQL,
+# because the engines spell "only a temporary table" differently;
+# the glue only passes the plain name and the two options on.
+# A missing table is an error from the engine,
+# unless `fail_if_missing` is `FALSE`.
+glue_remove_table <- function(
+  conn,
+  name,
+  temporary = FALSE,
+  fail_if_missing = TRUE
+) {
+  client <- glue_client(conn)
+  glue_call(
+    conn@state,
+    "drop_table",
+    client,
+    glue_table_name(conn, name),
+    temporary = temporary,
+    fail_if_missing = fail_if_missing
+  )
+}
+
 # The names of the columns of a table, in order, as the table stores them.
 # The table name takes the same forms as in glue_exists_table();
 # a table that the connection does not see is an error from the server.

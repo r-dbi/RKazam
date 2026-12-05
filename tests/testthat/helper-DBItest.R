@@ -87,9 +87,6 @@ make_duckdb_context <- function() {
       # as for the Kazam context.
       "roundtrip_64_bit_character",
       "append_roundtrip_64_bit_character",
-      # dbRemoveTable(temporary = TRUE) sends Kazam's DROP TEMPORARY TABLE,
-      # which duckdb does not parse.
-      "remove_table_temporary_arg",
       # TODO: Remove when dbFetchArrowChunk() is converted to duckdb.
       # This test skips there with a result open on the shared connection,
       # so the next test's query warns "Closing the previous result set".

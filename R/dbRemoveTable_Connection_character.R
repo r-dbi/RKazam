@@ -5,17 +5,14 @@
 dbRemoveTable_KazamConnection_character <- function(conn, name, ...,
                                                     temporary = FALSE,
                                                     fail_if_missing = TRUE) {
-  name <- dbQuoteIdentifier(conn, name)
+  if (!is.logical(temporary) || length(temporary) != 1L || is.na(temporary)) {
+    stop("`temporary` must be a logical scalar")
+  }
+  if (!is.logical(fail_if_missing) || length(fail_if_missing) != 1L || is.na(fail_if_missing)) {
+    stop("`fail_if_missing` must be a logical scalar")
+  }
 
-  sql <- paste0(
-    "DROP ",
-    if (temporary) "TEMPORARY ",
-    "TABLE ",
-    if (!fail_if_missing) "IF EXISTS ",
-    name
-  )
-
-  dbExecute(conn, sql)
+  glue_remove_table(conn, name, temporary = temporary, fail_if_missing = fail_if_missing)
 
   invisible(TRUE)
 }

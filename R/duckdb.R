@@ -200,7 +200,7 @@ duckdb_client_tables <- function(con) {
   # A temporary table or view hides a table of the same name
   # (regardless of case), as in the Kazam server: the name finds the temporary one.
   # Tables of the same name in several schemas on the search path
-  # are listed once, whichever of them the name finds.
+  # are listed once, under one of their spellings; any of them finds the table.
   names[!duplicated(tolower(names))]
 }
 
@@ -222,6 +222,39 @@ duckdb_client_table_exists <- function(con, name) {
     stop("A table name must be a single string.", call. = FALSE)
   }
   tolower(name) %in% tolower(duckdb_client_tables(con))
+}
+
+# Like kazam_client_drop_table(), removes a table with a DROP statement,
+# written in duckdb's SQL.
+# duckdb resolves a bare name as duckdb_client_tables() and
+# duckdb_client_table_exists() assume: regardless of case,
+# a temporary table first, then the schemas on the search path,
+# so the table that is dropped is the one these two see by that name.
+# duckdb has no DROP TEMPORARY TABLE: its temporary tables live in
+# the schema "main" of the database "temp", so `temporary = TRUE`
+# names the table there, which never reaches a table of another schema.
+# A view is not a table and is not dropped (duckdb reports an error).
+# The name is quoted by duckdb, which knows its own quoting rules.
+duckdb_client_drop_table <- function(
+  con,
+  name,
+  temporary = FALSE,
+  fail_if_missing = TRUE
+) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  if (!is.character(name) || length(name) != 1L || is.na(name)) {
+    stop("A table name must be a single string.", call. = FALSE)
+  }
+  sql <- paste0(
+    "DROP TABLE ",
+    if (!fail_if_missing) "IF EXISTS ",
+    if (temporary) "temp.main.",
+    DBI::dbQuoteIdentifier(con$connection, name)
+  )
+  duckdb_client_rethrow(DBI::dbExecute(con$connection, sql))
+  invisible(con)
 }
 
 # Statements -------------------------------------------------------------------
