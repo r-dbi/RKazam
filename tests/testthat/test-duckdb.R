@@ -1014,3 +1014,63 @@ test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
   # The same order for both engines, whatever the locale.
   expect_identical(tables$duckdb, tables$kazam)
 })
+
+test_that("duckdb_client_table_exists() finds temporary and own tables", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  expect_false(duckdb_client_table_exists(con, "My Table"))
+
+  DBI::dbExecute(con$connection, "CREATE TABLE \"My Table\" (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  # Views count, as for dbListTables(); the tables of other schemas
+  # and other attached databases do not, as a bare name does not find them.
+  DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT 1 AS a")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.st (a INTEGER)")
+  DBI::dbExecute(con$connection, "ATTACH ':memory:' AS other")
+  DBI::dbExecute(con$connection, "CREATE TABLE other.o (a INTEGER)")
+  expect_true(duckdb_client_table_exists(con, "My Table"))
+  expect_true(duckdb_client_table_exists(con, "t"))
+  expect_true(duckdb_client_table_exists(con, "v"))
+  expect_false(duckdb_client_table_exists(con, "st"))
+  expect_false(duckdb_client_table_exists(con, "o"))
+  # A schema on the search path makes its tables reachable by bare name.
+  DBI::dbExecute(con$connection, "SET search_path = 's,main'")
+  expect_true(duckdb_client_table_exists(con, "st"))
+  expect_true(duckdb_client_table_exists(con, "My Table"))
+  DBI::dbExecute(con$connection, "RESET search_path")
+
+  # Names are matched regardless of case, as in the Kazam server,
+  # and are plain names: quotes or dots are part of the name.
+  expect_true(duckdb_client_table_exists(con, "my table"))
+  expect_true(duckdb_client_table_exists(con, "T"))
+  expect_false(duckdb_client_table_exists(con, "\"t\""))
+  expect_false(duckdb_client_table_exists(con, "main.t"))
+
+  expect_error(duckdb_client_table_exists(con, NA_character_), "single string")
+  expect_error(duckdb_client_table_exists(con, c("a", "b")), "single string")
+
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_table_exists(con, "t"), "closed")
+})
+
+test_that("dbExistsTable() on a duckdb connection matches the Kazam engine", {
+  skip_if_not_installed("duckdb")
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    expect_false(DBI::dbExistsTable(con, "My Table"))
+    DBI::dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+    expect_true(DBI::dbExistsTable(con, "My Table"))
+    expect_true(DBI::dbExistsTable(
+      con,
+      DBI::dbQuoteIdentifier(con, "My Table")
+    ))
+    expect_true(DBI::dbExistsTable(con, DBI::Id(table = "t")))
+    expect_true(DBI::dbExistsTable(con, "MY TABLE"))
+    expect_error(DBI::dbExistsTable(con, ""), "must not be empty")
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbExistsTable(con, "t"), "closed")
+  }
+})

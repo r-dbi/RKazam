@@ -455,3 +455,6 @@ since then, only the few tests that skip at a result method converted later leak
 52. [#191](https://github.com/r-dbi/RKazam/pull/191):
    convert `dbListTables()`: `glue_list_tables()` calls the client through `glue_call()`, and the new `duckdb_client_tables()` reads duckdb's catalog, keeping the temporary tables and views and those of the schemas of the current database on duckdb's search path, which bare names find, in the Kazam server's order (temporary ones first, each scope sorted like the server's `ls()`); unlike the Kazam server, duckdb has views, which the DBI specification asks to list.
    No skip args changed.
+53. [#192](https://github.com/r-dbi/RKazam/pull/192):
+   convert `dbExistsTable()`: `glue_exists_table()` calls the client through `glue_call()`, and the new `duckdb_client_table_exists()` looks the name up, regardless of case, among the tables that `duckdb_client_tables()` lists.
+   Removed the skip arg for `arrow_write_table_arrow_visible_in_other_connection`; added one for `begin_write_commit` until `dbBegin()` is converted.
