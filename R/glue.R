@@ -123,14 +123,19 @@ glue_client <- function(conn) {
 # The client handles both alike: a statement, such as INSERT,
 # is a query whose result has no columns and is complete once executed.
 # The statement is prepared, then executed right away,
-# unless it has placeholders: then it waits for values from dbBind().
+# with the values in `params` if given, see glue_bind_statement().
+# Without `params`, a statement with placeholders waits for values from dbBind().
 # A statement that fails to execute is finalized, so that the server forgets it.
-glue_send_query <- function(conn, statement) {
+glue_send_query <- function(conn, statement, params = NULL) {
   client <- glue_client(conn)
   stmt <- kazam_client_prepare(client, statement)
-  if (kazam_client_n_params(stmt) == 0) {
+  if (!is.null(params) || kazam_client_n_params(stmt) == 0) {
     tryCatch(
-      kazam_client_execute(stmt),
+      if (is.null(params)) {
+        kazam_client_execute(stmt)
+      } else {
+        glue_bind_statement(stmt, params)
+      },
       error = function(e) {
         kazam_client_finalize(stmt)
         stop(e)
@@ -151,6 +156,101 @@ glue_send_query <- function(conn, statement) {
   state$statement <- stmt
   conn@state$result <- state
   state
+}
+
+# Binds values to the placeholders of a result's statement and executes it,
+# so that dbFetch() returns the rows for these values.
+# Binding again starts over, also if not all rows have been fetched.
+glue_bind <- function(res, params) {
+  stmt <- res@state$statement
+  if (is.null(stmt)) {
+    stop("The result has been cleared.", call. = FALSE)
+  }
+  glue_bind_statement(stmt, params)
+  invisible(res)
+}
+
+# Checks `params` as the DBI specification asks, converts each element
+# to a typed value for the client, see glue_param(), then binds and executes.
+# `params` is a list with one element per placeholder,
+# each a vector with one element per set of values: the client sends them
+# as a batch, and the server executes the statement once per set.
+# The results of a query are stacked, and the rows affected by a statement add up,
+# as if binding and executing each set of values separately.
+# Kazam's placeholders, `?` and `$1`, are positional: values are matched
+# by their position, and names are an error, as they would match nothing.
+glue_bind_statement <- function(stmt, params) {
+  n_params <- kazam_client_n_params(stmt)
+  if (n_params == 0) {
+    stop("The statement has no placeholders to bind values to.", call. = FALSE)
+  }
+  # An atomic vector, such as c(1, "a"), holds one value per placeholder,
+  # as if it were a list of vectors of length one.
+  if (is.atomic(params) && !is.null(params)) {
+    params <- as.list(params)
+  }
+  if (!is.list(params)) {
+    stop("`params` must be a list.", call. = FALSE)
+  }
+  if (length(params) != n_params) {
+    stop(
+      "The statement has ",
+      n_params,
+      " placeholders, but `params` has ",
+      length(params),
+      " values.",
+      call. = FALSE
+    )
+  }
+  if (!is.null(names(params))) {
+    stop(
+      "`params` must not be named: Kazam supports only positional placeholders.",
+      call. = FALSE
+    )
+  }
+  lengths <- vapply(params, length, integer(1))
+  if (length(unique(lengths)) != 1) {
+    stop("All elements of `params` must have the same length.", call. = FALSE)
+  }
+
+  # Kazam has no type for factors: like dbAppendTable(), DBI asks
+  # to bind them as text, with a warning.
+  is_factor <- vapply(params, is.factor, logical(1))
+  if (any(is_factor)) {
+    warning("Factors converted to character.", call. = FALSE)
+  }
+
+  kazam_client_bind(stmt, unname(lapply(params, glue_param)))
+  kazam_client_execute(stmt)
+}
+
+# Converts an R vector to a typed value for the client:
+# its Kazam type, as dbDataType() maps it (see glue_data_type()),
+# and its values in the storage the server uses for that type
+# (see kazam_server_types), without any R classes.
+# Dates are days and timestamps seconds since 1970-01-01 UTC,
+# whatever the time zone they are displayed in;
+# times of day are seconds since midnight, whatever their units.
+# An unsupported type is an error.
+glue_param <- function(x) {
+  type <- glue_data_type(x)
+  if (inherits(x, "AsIs")) {
+    class(x) <- setdiff(class(x), "AsIs")
+  }
+  value <- switch(
+    type,
+    BOOLEAN = as.logical(unclass(x)),
+    INTEGER = as.integer(unclass(x)),
+    # integer64 has its own as.double() method, which keeps NA.
+    BIGINT = as.double(x),
+    DOUBLE = as.double(unclass(x)),
+    VARCHAR = enc2utf8(as.character(x)),
+    BLOB = lapply(unclass(x), function(b) if (is.null(b)) NULL else as.raw(b)),
+    DATE = as.double(unclass(x)),
+    TIME = as.double(x, units = "secs"),
+    TIMESTAMP = as.double(as.POSIXct(x))
+  )
+  list(type = type, value = unname(value))
 }
 
 # Fetches the next `n` rows of a result as a data frame;

@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbBind
 #' @usage NULL
 dbBind_KazamResult <- function(res, params, ...) {
-  testthat::skip("Not yet implemented: dbBind(Result)")
+  glue_bind(res, params)
 }
 #' @rdname DBI
 #' @export

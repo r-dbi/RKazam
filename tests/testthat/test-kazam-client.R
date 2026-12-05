@@ -218,3 +218,31 @@ test_that("a query affects no rows, and a finalized statement cannot tell", {
   kazam_client_finalize(stmt)
   expect_error(kazam_client_rows_affected(stmt), "finalized")
 })
+
+test_that("bound values are used by the next execution, which starts over", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  stmt <- kazam_client_prepare(con, "SELECT ? AS a")
+  kazam_client_bind(stmt, list(list(type = "DOUBLE", value = c(1.5, 2.5))))
+  expect_error(kazam_client_columns(stmt), "not been executed")
+  kazam_client_execute(stmt)
+  expect_identical(kazam_client_fetch(stmt, -1)$columns, list(c(1.5, 2.5)))
+  expect_true(kazam_client_has_completed(stmt))
+  expect_identical(kazam_client_row_count(stmt), 2L)
+
+  kazam_client_bind(stmt, list(list(type = "DOUBLE", value = 3.5)))
+  expect_false(kazam_client_has_completed(stmt))
+  expect_identical(kazam_client_row_count(stmt), 0L)
+  kazam_client_execute(stmt)
+  expect_false(kazam_client_has_completed(stmt))
+  expect_identical(kazam_client_row_count(stmt), 0L)
+  expect_identical(kazam_client_fetch(stmt, -1)$columns, list(3.5))
+
+  expect_error(
+    kazam_client_bind(stmt, list(list(type = "DOUBLE", value = 1:2), NULL)),
+    "needs 1 values"
+  )
+  kazam_client_finalize(stmt)
+  expect_error(kazam_client_bind(stmt, list()), "finalized")
+  expect_error(kazam_client_execute(stmt), "finalized")
+})

@@ -153,6 +153,30 @@ kazam_client_n_params <- function(stmt) {
   stmt$n_params
 }
 
+# Like sqlite3_bind_*() in SQLite, or the parameters of PQexecPrepared() in libpq,
+# binding sends values for the placeholders of a prepared statement to the server,
+# which uses them the next time the statement is executed.
+# `params` is a list with one typed value per placeholder:
+# a list of a `type`, one of kazam_client_types(), and a `value`,
+# a vector in the storage the server uses for that type.
+# Like executemany() in DB-API drivers, each value may hold many rows:
+# the server then executes the statement once per row.
+kazam_client_bind <- function(stmt, params) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  kazam_client_request(
+    stmt$connection$session,
+    list(op = "bind", statement = stmt$id, params = params)
+  )
+  # The result of an earlier execution is gone:
+  # nothing has been fetched from the next one yet.
+  stmt$columns <- NULL
+  stmt$completed <- FALSE
+  stmt$row_count <- 0L
+  invisible(stmt)
+}
+
 # Like PQexecPrepared() in libpq or the first sqlite3_step() in SQLite,
 # executing runs the statement on the server.
 # For a query, the server keeps the rows and sends only a description
@@ -160,7 +184,12 @@ kazam_client_n_params <- function(stmt) {
 # Any other statement, such as INSERT, has no columns and no rows:
 # the server reports it as complete right away,
 # together with the number of rows it affected, like PQcmdTuples() in libpq.
+# A statement can be executed again, for example after binding new values:
+# the handle then starts over, with nothing fetched yet.
 kazam_client_execute <- function(stmt) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
   reply <- kazam_client_request(
     stmt$connection$session,
     list(op = "execute", statement = stmt$id)
@@ -168,6 +197,7 @@ kazam_client_execute <- function(stmt) {
   stmt$columns <- reply$columns
   stmt$completed <- reply$completed
   stmt$rows_affected <- reply$rows_affected
+  stmt$row_count <- 0L
   invisible(stmt)
 }
 

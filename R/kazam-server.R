@@ -1055,6 +1055,11 @@ kazam_sql_common_type <- function(a, b, comparison = FALSE) {
     # The wider of the two, in the order of kazam_sql_numeric_types.
     return(numeric[max(match(c(a, b), numeric))])
   }
+  if (all(c(a, b) %in% c("BOOLEAN", numeric))) {
+    # A BOOLEAN that meets a number counts as 0 or 1, as in duckdb,
+    # so that TRUE = 1 is true: DBI writes logical literals as 1 and 0.
+    return(setdiff(c(a, b), "BOOLEAN"))
+  }
   if (all(c(a, b) %in% c(numeric, "VARCHAR"))) {
     # A comparison reads the text as a DOUBLE, whatever the type of the number,
     # so that '1.4' = 1 is false and '3000000000' > 5 is true.
@@ -1320,7 +1325,8 @@ kazam_sql_format_time <- function(seconds) {
 # The evaluator computes the result of a query, a relation, from its AST.
 # The context `ctx` is a list with
 # - `session`: the session, to look up tables;
-# - `params`: the values bound to placeholders, a list of typed values;
+# - `params`: the values bound to placeholders, a list of typed values
+#   of length one, one row of a batch (see kazam_server_bind());
 # - `now`: the time of execution, the same for all of a statement;
 # - `rel`: the relation whose rows an expression is evaluated for.
 
@@ -2074,7 +2080,8 @@ kazam_server_prepare <- function(session, sql) {
   statement$id <- id
   statement$sql <- sql
   statement$ast <- ast
-  statement$params <- NULL
+  # The values bound to the placeholders, see kazam_server_bind().
+  statement$batch <- NULL
   statement$result <- NULL
   assign(id, statement, envir = session$statements)
 
@@ -2094,6 +2101,52 @@ kazam_server_statement <- function(session, statement) {
   get(statement, envir = session$statements, inherits = FALSE)
 }
 
+# Binding stores values for the placeholders of a statement,
+# to be used when it is executed next.
+# Like executemany() in DB-API drivers or a batch in JDBC,
+# a whole batch of rows of values is sent at once:
+# `params` is a list with one typed value per placeholder, see "SQL: values",
+# each with one element per row of the batch, all of the same length.
+# Executing runs the statement once for each row, see kazam_server_execute().
+# Like executemany() in RSQLite, a batch is not atomic:
+# if a row fails, the rows before it have already changed the database.
+# Binding forgets any previous result: the statement must be executed again.
+kazam_server_bind <- function(session, statement, params) {
+  session <- kazam_server_session(session)
+  statement <- kazam_server_statement(session, statement)
+  n_params <- statement$ast$n_params
+  if (!is.list(params) || length(params) != n_params) {
+    kazam_server_error(
+      "The statement needs ",
+      n_params,
+      " values, not ",
+      length(params)
+    )
+  }
+  params <- lapply(params, function(param) {
+    if (
+      !is.list(param) ||
+        !is.character(param$type) ||
+        length(param$type) != 1 ||
+        !(param$type %in% names(kazam_server_types))
+    ) {
+      kazam_server_error("A bound value must have a known type.")
+    }
+    list(type = param$type, value = kazam_sql_column(param$type, param$value))
+  })
+  nrow <- unique(vapply(params, function(v) length(v$value), integer(1)))
+  if (length(nrow) > 1) {
+    kazam_server_error("All bound values must have the same length.")
+  }
+
+  statement$batch <- list(
+    params = params,
+    nrow = if (n_params > 0) nrow else 1L
+  )
+  statement$result <- NULL
+  list(ok = TRUE)
+}
+
 # Executing a query evaluates it and keeps the result, a relation,
 # as a cursor positioned before the first row.
 # Executing any other statement changes the database and keeps an empty result,
@@ -2102,20 +2155,47 @@ kazam_server_statement <- function(session, statement) {
 # message in the Postgres protocol, and tells how many rows the statement
 # affected and whether the result is complete, like CommandComplete:
 # a query has affected no rows, and its rows are yet to be fetched.
+# With a batch of bound values, the statement runs once per row of the batch:
+# the rows of the results of a query are stacked, as with UNION ALL,
+# and the rows affected by any other statement are added up.
 kazam_server_execute <- function(session, statement) {
   session <- kazam_server_session(session)
   statement <- kazam_server_statement(session, statement)
 
-  ctx <- list(session = session, params = statement$params, now = Sys.time())
+  ctx <- list(session = session, params = NULL, now = Sys.time())
   is_query <- statement$ast$kind == "query"
+  batch <- statement$batch
+  runs <- if (is.null(batch)) 1L else seq_len(batch$nrow)
+  results <- vector("list", length(runs))
+  rows_affected <- 0L
+  for (i in runs) {
+    if (!is.null(batch)) {
+      ctx$params <- kazam_server_batch_row(batch, i)
+    }
+    if (is_query) {
+      results[[i]] <- kazam_sql_eval_query(statement$ast, ctx)
+    } else {
+      rows_affected <- rows_affected +
+        as.integer(kazam_sql_eval_statement(statement$ast, ctx))
+    }
+  }
+
   if (is_query) {
-    result <- kazam_sql_eval_query(statement$ast, ctx)
+    if (length(runs) == 0) {
+      # An empty batch still needs the columns of the result:
+      # the query runs once with NULL for every value, and the rows are dropped.
+      ctx$params <- kazam_server_batch_row(batch, NA_integer_)
+      result <- kazam_sql_slice(
+        kazam_sql_eval_query(statement$ast, ctx),
+        integer()
+      )
+    } else {
+      result <- kazam_sql_stack(results)
+    }
     # A column of NULLs has no type of its own; clients see it as BOOLEAN,
     # the type of NA in R.
     result$types[result$types == "NULL"] <- "BOOLEAN"
-    rows_affected <- 0L
   } else {
-    rows_affected <- as.integer(kazam_sql_eval_statement(statement$ast, ctx))
     result <- kazam_sql_empty_table(character(), character())
   }
 
@@ -2128,6 +2208,38 @@ kazam_server_execute <- function(session, statement) {
     rows_affected = rows_affected,
     completed = !is_query
   )
+}
+
+# Stacks the rows of the results of a batch, like a UNION ALL of all of them.
+# The results usually share their types, but a column may differ,
+# for example NULL in one result and INTEGER in another:
+# the common type of each column is found first,
+# so that each column is converted and combined only once.
+kazam_sql_stack <- function(results) {
+  first <- results[[1]]
+  columns <- lapply(seq_along(first$names), function(j) {
+    types <- vapply(results, function(r) r$types[[j]], character(1))
+    type <- Reduce(kazam_sql_common_type, types)
+    parts <- lapply(results, function(r) {
+      unclass(kazam_sql_cast(
+        list(type = r$types[[j]], value = r$columns[[j]]),
+        type
+      ))
+    })
+    list(type = type, value = kazam_sql_column(type, do.call(c, parts)))
+  })
+  first$types <- vapply(columns, function(v) v$type, character(1))
+  first$columns <- lapply(columns, function(v) v$value)
+  first$nrow <- as.integer(sum(vapply(results, function(r) r$nrow, numeric(1))))
+  first
+}
+
+# The values of row `i` of a batch, as the evaluator expects them:
+# a list of typed values of length one, one per placeholder.
+kazam_server_batch_row <- function(batch, i) {
+  lapply(batch$params, function(param) {
+    list(type = param$type, value = param$value[i])
+  })
 }
 
 # Sends the next `n` rows of an executed statement and advances its cursor,
@@ -2200,6 +2312,7 @@ kazam_server_request <- function(session, request) {
       session_status = kazam_server_session_status(session),
       close_session = kazam_server_close_session(session),
       prepare = kazam_server_prepare(session, request$sql),
+      bind = kazam_server_bind(session, request$statement, request$params),
       execute = kazam_server_execute(session, request$statement),
       fetch = kazam_server_fetch(session, request$statement, request$n),
       finalize = kazam_server_finalize(session, request$statement),

@@ -54,7 +54,7 @@ where the DBI package talks to a client library, and the client library talks to
    It creates and holds the state of connections and results in environments,
    because S4 objects are copied on modification,
    but all copies of a connection must see that it has been closed.
-   It will convert between the conventions of R and DBI and those of the client:
+   It converts between the conventions of R and DBI and those of the client:
    data frames, types, parameter lists, and Arrow data.
    Its functions will be named `glue_<verb>()`, for example `glue_connect()` or `glue_fetch()`.
 3. **Client** (`R/kazam-client.R`, since step 3):
@@ -141,6 +141,10 @@ Each step repeats the same loop:
 4. Run `R CMD check` with `NOT_CRAN=true`.
 
 Failures and errors must be zero after every step.
+The counts above see an error only if it ends its test,
+but many DBItest tests check in `on.exit()` that a result can still be cleared, which adds a success after the error.
+`tests/testthat.R` therefore checks every expectation, so that `R CMD check` fails on such errors;
+`testthat::test_file("tests/testthat/test-DBItest.R")` lists them, too.
 Skips go down and passes go up as the back end grows.
 
 
@@ -261,3 +265,10 @@ Fix the first failure in a run before looking at the others.
    implement `dbGetRowsAffected()` for results through `glue_rows_affected()`, which fails once the result is cleared and otherwise asks the new client verb `kazam_client_rows_affected()`.
    Like `PQcmdTuples()`, the client answers with the count that the server sent with its reply to execute, zero for queries, so the server is unchanged;
    `dbExecute()` now returns a value, the table tests run, and the skip args of the `dbGetRowsAffected()` group are removed.
+20. [#159](https://github.com/r-dbi/RKazam/pull/159):
+   implement `dbBind()` for results through `glue_bind()`, which checks `params` as DBI specifies and converts each vector to a typed value in the server's storage,
+   and through the new client verb `kazam_client_bind()`, which sends them with a `bind` request.
+   Like `executemany()`, the server keeps the values as a batch and executes the statement once per row, stacking the rows of queries and adding up the rows affected by statements;
+   `dbSendQuery()` and `dbSendStatement()` bind `params =` right away, and DBI's default `dbAppendTable()` now inserts with placeholders, so the template's version with literal SQL is gone.
+   Comparisons read a BOOLEAN as 0 or 1 when it meets a number, because DBI writes logical literals that way,
+   and `tests/testthat.R` now fails on errors that testthat's summary misses.
