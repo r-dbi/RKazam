@@ -442,3 +442,6 @@ since then, only the few tests that skip at a result method converted later leak
 48. [#187](https://github.com/r-dbi/RKazam/pull/187):
    convert `dbColumnInfo()`: `glue_column_info()` asks the engine's client through `glue_call()` and reuses `duckdb_client_columns()` from the `dbFetch()` step, so the reported classes match the fetched data.
    No skip args changed.
+49. [#188](https://github.com/r-dbi/RKazam/pull/188):
+   convert `dbGetRowCount()` for data frame and Arrow results: `glue_row_count()` asks the engine's client through `glue_call()`, and the new `duckdb_client_row_count()` returns the count of fetched rows that `duckdb_client_fetch()` keeps, like the Kazam client.
+   No skip args changed.

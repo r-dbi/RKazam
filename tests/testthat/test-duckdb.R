@@ -531,6 +531,47 @@ test_that("dbGetStatement() on a duckdb result returns the SQL until cleared", {
   expect_error(DBI::dbGetStatement(res), "cleared")
 })
 
+test_that("duckdb_client_row_count() counts fetched rows until finalized", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(con, "SELECT * FROM range(3)")
+  duckdb_client_execute(stmt)
+  expect_identical(duckdb_client_row_count(stmt), 0L)
+  duckdb_client_fetch(stmt, 2)
+  expect_identical(duckdb_client_row_count(stmt), 2L)
+  duckdb_client_fetch(stmt, -1)
+  expect_identical(duckdb_client_row_count(stmt), 3L)
+  duckdb_client_finalize(stmt)
+  expect_error(duckdb_client_row_count(stmt), "finalized")
+})
+
+test_that("dbGetRowCount() on a duckdb result counts fetched rows until cleared", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(con, "SELECT * FROM range(3)")
+  expect_identical(DBI::dbGetRowCount(res), 0L)
+  DBI::dbFetch(res, n = 2)
+  expect_identical(DBI::dbGetRowCount(res), 2L)
+  DBI::dbFetch(res)
+  expect_identical(DBI::dbGetRowCount(res), 3L)
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetRowCount(res), "cleared")
+
+  # A statement returns no rows.
+  res <- DBI::dbSendStatement(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  expect_identical(DBI::dbGetRowCount(res), 0L)
+  DBI::dbClearResult(res)
+
+  # Arrow results share the glue.
+  skip_if_not_installed("nanoarrow")
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_identical(DBI::dbGetRowCount(res), 0L)
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetRowCount(res), "cleared")
+})
+
 test_that("dbColumnInfo() on a duckdb result names the classes dbFetch() returns", {
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb", bigint = "character")
