@@ -291,3 +291,29 @@ test_that("dbGetStatement() returns the SQL text and fails once cleared", {
   DBI::dbClearResult(res)
   expect_error(DBI::dbGetStatement(res), "cleared")
 })
+
+test_that("glue_column_info() names the R classes that dbFetch() returns", {
+  con <- dbConnect(Kazam())
+  res <- dbSendQuery(
+    con,
+    paste(
+      "SELECT TRUE AS b, 1 AS i, 1.5 AS d, 'x' AS s,",
+      "CAST('2020-01-01' AS DATE) AS dt, CAST('12:00:00' AS TIME) AS t,",
+      "CAST('2020-01-01 12:00:00' AS TIMESTAMP) AS ts, CAST(1 AS BIGINT) AS bi"
+    )
+  )
+  info <- glue_column_info(res)
+  expect_identical(names(info), c("name", "type"))
+  expect_identical(info$name, c("b", "i", "d", "s", "dt", "t", "ts", "bi"))
+  data <- dbFetch(res)
+  expect_identical(info$type, unname(vapply(data, function(x) class(x)[[1]], "")))
+  dbClearResult(res)
+  expect_error(glue_column_info(res), "cleared")
+  dbDisconnect(con)
+})
+
+test_that("glue_column_class() follows the `bigint` argument", {
+  expect_identical(glue_column_class("BIGINT", "integer64"), "integer64")
+  expect_identical(glue_column_class("BLOB"), "list")
+  expect_error(glue_column_class("FOO"), "Unknown column type")
+})

@@ -251,6 +251,62 @@ glue_get_statement <- function(res) {
   kazam_client_sql(stmt)
 }
 
+# Describes the columns of a result as a data frame with the columns
+# `name` and `type`, as DBI asks.
+# The names are the ones dbFetch() uses, taken unchanged from the client.
+# The type is the R class of the column that dbFetch() returns,
+# which depends on the `bigint` argument of dbConnect() for BIGINT columns;
+# see glue_column() and the table below.
+# Like dbFetch(), this needs a result that has not been cleared.
+glue_column_info <- function(res) {
+  stmt <- res@state$statement
+  if (is.null(stmt)) {
+    stop("The result has been cleared.", call. = FALSE)
+  }
+  columns <- kazam_client_columns(stmt)
+  bigint <- res@connection@state$bigint
+  types <- vapply(
+    columns$types,
+    glue_column_class,
+    character(1),
+    bigint = bigint
+  )
+  data.frame(
+    name = as.character(columns$names),
+    type = unname(types),
+    stringsAsFactors = FALSE
+  )
+}
+
+# The R class of a column of a Kazam type, as glue_column() creates it:
+#
+# | Kazam type | R class                                            |
+# |------------|----------------------------------------------------|
+# | BOOLEAN    | logical                                            |
+# | INTEGER    | integer                                            |
+# | BIGINT     | numeric, integer, integer64, or character          |
+# | DOUBLE     | numeric                                            |
+# | VARCHAR    | character                                          |
+# | BLOB       | list (of raw vectors)                              |
+# | DATE       | Date                                               |
+# | TIME       | hms                                                |
+# | TIMESTAMP  | POSIXct                                            |
+glue_column_class <- function(type, bigint = "numeric") {
+  switch(
+    type,
+    BOOLEAN = "logical",
+    INTEGER = "integer",
+    BIGINT = bigint,
+    DOUBLE = "numeric",
+    VARCHAR = "character",
+    BLOB = "list",
+    DATE = "Date",
+    TIME = "hms",
+    TIMESTAMP = "POSIXct",
+    stop("Unknown column type: ", type, call. = FALSE)
+  )
+}
+
 # A result is valid as long as its statement is open:
 # it has not been cleared, and its connection has not been closed.
 # Like dbIsValid() for connections, this never fails.
