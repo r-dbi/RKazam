@@ -430,3 +430,6 @@ since then, only the few tests that skip at a result method converted later leak
 44. [#183](https://github.com/r-dbi/RKazam/pull/183):
    convert `dbClearResult()`: `glue_clear_result()` and the closing of the previous result in `glue_close_result_of()` finalize the statement through `glue_call()`, and `duckdb_client_finalize()` clears the duckdb result.
    Removed the TODO skip args for the three `*_result_valid` tests; added TODO skip args for the tests that still skip with an open result or after creating an empty table (until `dbIsValid()`, `dbGetRowsAffected()`, or `dbFetchArrow()` for results), and skipped `data_64_bit_lossless`, because the default `bigint = "numeric"` returns BIGINT as a double that loses precision beyond 2^53.
+45. [#184](https://github.com/r-dbi/RKazam/pull/184):
+   convert `dbHasCompleted()`, for data frame and Arrow results: `glue_has_completed()` asks the engine's client through `glue_call()`, and the new `duckdb_client_has_completed()` answers from what the last fetch stored, like the Kazam client.
+   No skip args changed.
