@@ -49,7 +49,7 @@ where the DBI package talks to a client library, and the client library talks to
    thin methods that validate the arguments as DBI specifies them,
    and, once implemented, call a function from the glue layer.
    They never touch the client or the server directly.
-2. **Glue** (`R/glue.R`, planned):
+2. **Glue** (`R/glue.R`, since step 2):
    the bridge between DBI objects and the client.
    It will create and hold the state of connections and results in environments,
    because S4 objects are copied on modification,
@@ -86,7 +86,8 @@ The tests live in two files:
   the driver, the arguments for `dbConnect()`, the tweaks, and the tests skipped by default.
 - `tests/testthat/test-DBItest.R` runs all tests with `DBItest::test_all()`.
 
-Unit tests for the glue, the client, and the server will live in their own files next to these,
+Unit tests for the glue live in `tests/testthat/test-glue.R`.
+Those for the client and the server will live in their own files next to these,
 added together with the layers they test.
 
 
@@ -172,3 +173,7 @@ Fix the first failure in a run before looking at the others.
    and let `dbSendQueryArrow()` create an Arrow result once implemented
    (for now, its stub skips before that).
    The suite runs with only skips and passes.
+2. [#140](https://github.com/r-dbi/RKazam/pull/140):
+   implement `dbIsValid()` for the driver through `glue_driver_is_valid()` in the new glue layer `R/glue.R`,
+   which returns `TRUE` because a driver holds no resources.
+   DBItest does not check this, so a unit test in `test-glue.R` covers it; no skip args change.

@@ -84,6 +84,7 @@ Collate:
     'dbSendQuery_Connection_character.R'
     'dbSendStatement_Connection_character.R'
     'dbWriteTable_Connection_character_data.frame.R'
+    'glue.R'
     'show_Connection.R'
     'show_Driver.R'
     'show_Result.R'
