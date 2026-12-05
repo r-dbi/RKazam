@@ -197,6 +197,14 @@ kazam_client_has_completed <- function(stmt) {
   stmt$completed
 }
 
+# Like checking a cursor's `closed` attribute in a DB-API driver,
+# tells whether a statement handle can still be used:
+# it has not been finalized, and its connection is still open.
+# A statement cannot outlive the session it was prepared in.
+kazam_client_statement_is_open <- function(stmt) {
+  !is.null(stmt$id) && kazam_client_is_open(stmt$connection)
+}
+
 # Like PQclear() in libpq or sqlite3_finalize() in SQLite,
 # finalizing tells the server to forget the statement and its result.
 # The handle can no longer be used afterwards, and finalizing it again,

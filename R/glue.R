@@ -241,6 +241,14 @@ glue_has_completed <- function(res) {
   kazam_client_has_completed(stmt)
 }
 
+# A result is valid as long as its statement is open:
+# it has not been cleared, and its connection has not been closed.
+# Like dbIsValid() for connections, this never fails.
+glue_result_is_valid <- function(res) {
+  stmt <- res@state$statement
+  !is.null(stmt) && kazam_client_statement_is_open(stmt)
+}
+
 # Closes the open result of a connection, if any.
 # Returns whether there was one, so that the caller can warn.
 glue_close_result_of <- function(conn) {

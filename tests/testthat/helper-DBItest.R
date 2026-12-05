@@ -17,12 +17,9 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
-    # TODO: Remove when dbIsValid(Result) is implemented
-    # (the test skips before clearing its second result, which then stays open
-    # on the shared connection, and the next query warns that it closes it)
-    "send_query_only_one_result_set",
     # TODO: Remove when dbGetRowsAffected() is implemented
-    # (same reason: the test skips before clearing its result)
+    # (the test skips before clearing its result, which then stays open
+    # on the shared connection, and the next query warns that it closes it)
     "send_query_immediate",
     # TODO: Remove when dbExistsTable() is implemented
     # (the template's method turns any error of dbGetQuery() into FALSE,
