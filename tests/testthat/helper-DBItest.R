@@ -21,6 +21,8 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
+    # The Arrow methods need nanoarrow, which is only suggested
+    if (!requireNamespace("nanoarrow", quietly = TRUE)) "arrow_.*",
     # Kazam server: BIGINT is stored as a double, exact only up to 2^53,
     # so 64-bit integers beyond that cannot be returned without loss
     "data_64_bit_lossless",
@@ -29,10 +31,20 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # not as the full decimal representation these tests expect
     "roundtrip_64_bit_character",
     "append_roundtrip_64_bit_character",
-    # TODO: Remove when dbFetchArrow() is implemented:
+    # nanoarrow keeps timestamps in microseconds as 64-bit integers:
+    # converting those after the year 2255 to POSIXct (a double) warns
+    # about a possible loss of precision, both in DBI's default
+    # dbAppendTableArrow() and when the table is read back
+    "arrow_write_table_arrow_roundtrip_timestamp_extended",
+    "arrow_append_table_arrow_roundtrip_timestamp_extended",
+    # TODO: Remove when dbIsValid(ResultArrow) is implemented:
+    # the test skips there, its second result stays open
+    # on the shared connection, and the next test warns
+    "arrow_send_query_only_one_result_set",
+    # TODO: Remove when dbGetRowsAffected(ResultArrow) is implemented:
     # the test skips there without clearing its result,
-    # which stays open on the shared connection, and the next test warns
-    "arrow_send_query_trivial",
+    # and the next test warns
+    "arrow_send_query_immediate",
     # TODO: Remove when dbBind(ResultArrow) is implemented:
     # the test skips there, and its clean-up warns about the open result
     "arrow_send_query_schema_stable",

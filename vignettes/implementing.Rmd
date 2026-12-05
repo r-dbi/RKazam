@@ -325,3 +325,7 @@ and every later `dbBegin()` on that connection fails.
    implement `dbSendQueryArrow()` through the same `glue_send_query()` as `dbSendQuery()`, also for `params =`, so that an Arrow result runs the same client statement and only fetching will differ.
    `KazamResultArrow` gets a `state` slot from the glue, which `dbClearResult()` shares with data frame results;
    two Arrow tests that now skip with an open result are skipped by default until `dbFetchArrow()` and `dbBind()` for Arrow results.
+28. [#167](https://github.com/r-dbi/RKazam/pull/167):
+   implement `dbFetchArrow()` through `glue_fetch_arrow()`, which fetches a data frame with the existing client fetch and converts it with nanoarrow (suggested, like in DBI), with the Arrow type of each column taken from its Kazam type: BIGINT becomes a 64-bit integer whatever the `bigint` setting, TIME keeps microseconds.
+   DBI's defaults for `dbGetQueryArrow()` and the Arrow table methods now work;
+   `arrow_send_query_trivial` passes, two tests that now skip at later Arrow stubs with an open result and two timestamp round-trips that hit a nanoarrow precision warning are skipped by default.
