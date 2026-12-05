@@ -908,6 +908,33 @@ duckdb_client_commit <- function(con) {
   invisible(con)
 }
 
+# Like kazam_client_rollback(), discards the transaction with the SQL statement
+# ROLLBACK, and without one uses the Kazam server's message, as for COMMIT.
+# Unlike BEGIN and COMMIT, ROLLBACK must also end a transaction that an error
+# has aborted: that is the only way out of the aborted state.
+# Asking duckdb_client_in_transaction() then fails with duckdb's
+# "transaction is aborted" error, so that error, and only that one,
+# counts as an active transaction; any other error reaches the caller.
+duckdb_client_rollback <- function(con) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  active <- tryCatch(
+    duckdb_client_in_transaction(con),
+    error = function(e) {
+      if (!grepl("aborted", conditionMessage(e))) {
+        stop(e)
+      }
+      TRUE
+    }
+  )
+  if (!active) {
+    stop("No transaction is active.", call. = FALSE)
+  }
+  duckdb_client_rethrow(DBI::dbExecute(con$connection, "ROLLBACK"))
+  invisible(con)
+}
+
 # Whether a transaction started with BEGIN is active on the connection.
 # duckdb has no exported function that tells (calling an internal one
 # through ::: would trip R CMD check), but it reports the id of the current
@@ -916,6 +943,7 @@ duckdb_client_commit <- function(con) {
 # A transaction that an error has aborted refuses both statements;
 # that error reaches the caller, which is right for BEGIN and COMMIT:
 # the transaction is still active until it is rolled back.
+# duckdb_client_rollback() catches it instead.
 duckdb_client_in_transaction <- function(con) {
   sql <- "SELECT txid_current() AS id"
   first <- duckdb_client_rethrow(DBI::dbGetQuery(con$connection, sql))
