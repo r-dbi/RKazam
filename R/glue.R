@@ -168,6 +168,12 @@ glue_begin <- function(conn) {
   invisible(TRUE)
 }
 
+# Commits the transaction; without one, the server's error reaches the caller.
+glue_commit <- function(conn) {
+  kazam_client_commit(glue_client(conn))
+  invisible(TRUE)
+}
+
 # Results ---------------------------------------------------------------------
 
 # Sends a query or a statement and returns the state environment

@@ -542,3 +542,25 @@ test_that("dbBegin() starts a transaction that others don't see", {
   expect_false(dbExistsTable(other, "t"))
   expect_error(dbBegin(con), "closed")
 })
+
+test_that("dbCommit() makes the transaction's changes visible to others", {
+  con <- dbConnect(Kazam(), dbname = "kazam-test-dbCommit")
+  other <- dbConnect(Kazam(), dbname = "kazam-test-dbCommit")
+  on.exit({
+    if (dbIsValid(con)) {
+      dbDisconnect(con)
+    }
+    dbRemoveTable(other, "t", fail_if_missing = FALSE)
+    dbDisconnect(other)
+  })
+  expect_error(dbCommit(con), "No transaction is active")
+  dbBegin(con)
+  dbWriteTable(con, "t", data.frame(a = 1L))
+  expect_false(dbExistsTable(other, "t"))
+  committed <- withVisible(dbCommit(con))
+  expect_identical(committed, list(value = TRUE, visible = FALSE))
+  expect_identical(dbReadTable(other, "t"), data.frame(a = 1L))
+  expect_error(dbCommit(con), "No transaction is active")
+  dbDisconnect(con)
+  expect_error(dbCommit(con), "closed")
+})
