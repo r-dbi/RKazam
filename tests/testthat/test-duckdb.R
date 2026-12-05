@@ -932,3 +932,85 @@ test_that("dbBind() on a duckdb connection binds times wherever a TIME is expect
   )
   expect_equal(as.numeric(rows$a, units = "secs"), 7200)
 })
+
+test_that("duckdb_client_tables() lists the tables and views that bare names find", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  expect_identical(duckdb_client_tables(con), character())
+
+  DBI::dbExecute(con$connection, "CREATE TABLE \"My Table\" (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE b (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  # Views are listed, temporary ones with the temporary tables.
+  DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT 1 AS a")
+  DBI::dbExecute(con$connection, "CREATE TEMPORARY VIEW tv AS SELECT 1 AS a")
+  # Neither the tables of other schemas nor of other attached databases are.
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.y (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.b (a INTEGER)")
+  DBI::dbExecute(con$connection, "ATTACH ':memory:' AS other")
+  DBI::dbExecute(con$connection, "CREATE TABLE other.o (a INTEGER)")
+  # Temporary objects first, each scope sorted by sort() like the Kazam
+  # server's ls(), whose order depends on the locale (R CMD check uses C).
+  expect_identical(
+    duckdb_client_tables(con),
+    c("t", "tv", sort(c("b", "My Table", "v")))
+  )
+
+  # A temporary table hides the table of the same name.
+  DBI::dbExecute(con$connection, "CREATE TEMPORARY TABLE B (a INTEGER)")
+  expect_identical(
+    duckdb_client_tables(con),
+    c(sort(c("B", "t", "tv")), sort(c("My Table", "v")))
+  )
+
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_tables(con), "closed")
+})
+
+test_that("duckdb_client_tables() follows the search path", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE TABLE b (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.y (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.b (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA u")
+  DBI::dbExecute(con$connection, "CREATE TABLE u.z (a INTEGER)")
+  expect_identical(duckdb_client_tables(con), "b")
+
+  # The tables of the main schema stay visible after `SET schema`,
+  # and every listed name finds a table.
+  for (setting in c("SET schema = 's'", "SET search_path = 's,main'")) {
+    DBI::dbExecute(con$connection, setting)
+    tables <- duckdb_client_tables(con)
+    expect_identical(tables, sort(c("b", "y")))
+    for (name in tables) {
+      sql <- paste(
+        "SELECT * FROM",
+        DBI::dbQuoteIdentifier(con$connection, name)
+      )
+      expect_no_error(DBI::dbGetQuery(con$connection, sql))
+    }
+  }
+})
+
+test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
+  skip_if_not_installed("duckdb")
+  tables <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    expect_identical(DBI::dbListTables(con), character())
+    DBI::dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TABLE b (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+    tables[[engine]] <- DBI::dbListTables(con)
+    expect_identical(tables[[engine]], c("t", sort(c("b", "My Table"))))
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbListTables(con), "closed")
+  }
+  # The same order for both engines, whatever the locale.
+  expect_identical(tables$duckdb, tables$kazam)
+})

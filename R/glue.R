@@ -147,8 +147,7 @@ glue_connection_info <- function(conn) {
 # The names of the tables that the connection sees, temporary ones included,
 # as a character vector (empty if there are none).
 glue_list_tables <- function(conn) {
-  glue_skip_if_duckdb(conn@state, "dbListTables()")
-  kazam_client_tables(glue_client(conn))
+  glue_call(conn@state, "tables", glue_client(conn))
 }
 
 # The objects that the connection sees, as dbListObjects() describes them:

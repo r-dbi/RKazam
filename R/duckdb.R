@@ -156,6 +156,54 @@ duckdb_client_types <- function() {
   duckdb_client_cache$types
 }
 
+# Catalog ----------------------------------------------------------------------
+
+# Like kazam_client_tables(), the names of the tables that the connection sees,
+# its temporary tables first, with their names as duckdb stores them.
+# duckdb's catalog functions duckdb_tables() and duckdb_views() also list
+# duckdb's internal objects, those of other attached databases,
+# and those of schemas that a bare name does not search:
+# only temporary objects (which live in the schema "main" of the database
+# "temp") and those of the schemas of the current database that are
+# on the search path are kept.
+# current_schemas(true) gives those schemas, among them always "main",
+# which duckdb searches after the schemas of `SET schema` or `SET search_path`.
+# It gives schema names only, so a search path entry that names a schema
+# of another database is taken as a schema of the current one.
+# The Kazam server has no views, but duckdb lists them,
+# as the DBI specification of dbListTables() requires.
+duckdb_client_tables <- function(con) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  visible <- paste(
+    "WHERE NOT internal AND (",
+    "(temporary AND schema_name = 'main') OR",
+    "(database_name = current_database()",
+    "AND list_contains(current_schemas(true), schema_name))",
+    ")"
+  )
+  sql <- paste(
+    "SELECT table_name AS name, temporary FROM duckdb_tables()",
+    visible,
+    "UNION ALL",
+    "SELECT view_name AS name, temporary FROM duckdb_views()",
+    visible
+  )
+  objects <- duckdb_client_rethrow(DBI::dbGetQuery(con$connection, sql))
+  # Sorted per scope in R, as the Kazam server's ls() sorts its tables,
+  # so that both engines list the same tables in the same order.
+  names <- c(
+    sort(objects$name[objects$temporary]),
+    sort(objects$name[!objects$temporary])
+  )
+  # A temporary table or view hides a table of the same name
+  # (regardless of case), as in the Kazam server: the name finds the temporary one.
+  # Tables of the same name in several schemas on the search path
+  # are listed once, whichever of them the name finds.
+  names[!duplicated(tolower(names))]
+}
+
 # Statements -------------------------------------------------------------------
 
 # Like kazam_client_prepare(), prepares a statement and returns a handle,
