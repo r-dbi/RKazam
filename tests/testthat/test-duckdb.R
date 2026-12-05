@@ -354,3 +354,71 @@ test_that("duckdb's errors look like the Kazam client's", {
   expect_match(conditionMessage(syntax), "^Parser Error: .*SELLECT")
   expect_match(conditionMessage(runtime), "^Conversion Error: ")
 })
+
+test_that("duckdb_client_fetch() returns typed columns in chunks", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("bit64")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(
+    con,
+    paste(
+      "SELECT a, b AS a, c FROM (VALUES",
+      "(1, CAST(1234567890123456789 AS BIGINT), 'x'),",
+      "(2, NULL, NULL), (3, 3, 'z')) AS t (a, b, c)"
+    )
+  )
+  expect_error(duckdb_client_columns(stmt), "not been executed")
+  duckdb_client_execute(stmt)
+  # Names come back as duckdb sends them, duplicates included.
+  expect_identical(
+    duckdb_client_columns(stmt),
+    list(names = c("a", "a", "c"), types = c("INTEGER", "BIGINT", "VARCHAR"))
+  )
+
+  chunk <- duckdb_client_fetch(stmt, 2)
+  expect_identical(chunk$names, c("a", "a", "c"))
+  expect_identical(chunk$nrow, 2L)
+  expect_identical(chunk$columns[[1]], 1:2)
+  # BIGINT stays exact, for the glue to convert.
+  expect_identical(
+    chunk$columns[[2]],
+    bit64::as.integer64(c("1234567890123456789", NA))
+  )
+  expect_identical(chunk$columns[[3]], c("x", NA))
+  expect_false(stmt$completed)
+  expect_identical(stmt$row_count, 2L)
+
+  chunk <- duckdb_client_fetch(stmt, -1)
+  expect_identical(chunk$nrow, 1L)
+  expect_true(stmt$completed)
+  expect_identical(stmt$row_count, 3L)
+  # After the end, a fetch gives zero rows of the same columns.
+  chunk <- duckdb_client_fetch(stmt, 10)
+  expect_identical(chunk$nrow, 0L)
+  expect_identical(chunk$columns[[1]], integer())
+
+  duckdb_client_finalize(stmt)
+  expect_error(duckdb_client_fetch(stmt, 1), "finalized")
+  expect_error(duckdb_client_columns(stmt), "finalized")
+})
+
+test_that("duckdb_client_fetch() completes a result without rows only when fetched", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(con, "SELECT 1 AS a WHERE FALSE")
+  duckdb_client_execute(stmt)
+  expect_false(stmt$completed)
+  chunk <- duckdb_client_fetch(stmt, -1)
+  expect_identical(chunk$nrow, 0L)
+  expect_true(stmt$completed)
+  duckdb_client_finalize(stmt)
+})
+
+test_that("duckdb_client_column_value() turns factors into strings", {
+  expect_identical(duckdb_client_column_value("VARCHAR", factor("a")), "a")
+  expect_identical(duckdb_client_column_value("INTEGER", 1L), 1L)
+  # BIGINT is a double without bit64; the glue converts both.
+  expect_identical(duckdb_client_column_value("BIGINT", 1e10), 1e10)
+})

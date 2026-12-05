@@ -213,6 +213,82 @@ test_that("dbFetch() returns data frames of the types DBI asks for", {
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
 
+test_that("the duckdb engine fetches through duckdb_client_fetch()", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  res <- DBI::dbSendQuery(
+    con,
+    paste(
+      "SELECT 1 AS a, 1.5 AS b, 'x' AS c, TRUE AS d,",
+      "CAST('2020-01-01' AS DATE) AS e, CAST('12:34:56' AS TIME) AS f,",
+      "CAST('2020-01-01 12:00:00' AS TIMESTAMP) AS g,",
+      "CAST(X'0102' AS BLOB) AS h,",
+      "10000000000 AS i"
+    )
+  )
+  df <- DBI::dbFetch(res, 0)
+  expect_identical(nrow(df), 0L)
+  expect_identical(names(df), letters[1:9])
+  df <- DBI::dbFetch(res)
+  # The same types as for the Kazam engine, see above.
+  expect_identical(df$a, 1L)
+  expect_identical(df$b, 1.5)
+  expect_identical(df$c, "x")
+  expect_identical(df$d, TRUE)
+  expect_identical(df$e, as.Date("2020-01-01"))
+  expect_s3_class(df$f, "hms")
+  expect_equal(as.numeric(df$f), 12 * 3600 + 34 * 60 + 56)
+  expect_identical(df$g, as.POSIXct("2020-01-01 12:00:00", tz = "UTC"))
+  expect_identical(df$h, list(as.raw(1:2)))
+  expect_identical(df$i, 1e10)
+  expect_true(res@state$statement$completed)
+  expect_identical(nrow(DBI::dbFetch(res)), 0L)
+
+  expect_warning(
+    res <- DBI::dbSendStatement(con, "CREATE TABLE t (a INTEGER)"),
+    "previous result"
+  )
+  expect_warning(df <- DBI::dbFetch(res), "no rows")
+  expect_identical(df, data.frame())
+  expect_warning(DBI::dbDisconnect(con), "open result")
+})
+
+test_that("the duckdb engine returns 64-bit integers exactly, as `bigint` asks", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("bit64")
+  fetch_bigint <- function(bigint) {
+    con <- DBI::dbConnect(Kazam(), engine = "duckdb", bigint = bigint)
+    on.exit(suppressWarnings(DBI::dbDisconnect(con)))
+    res <- DBI::dbSendQuery(
+      con,
+      "SELECT * FROM (VALUES (1234567890123456789), (NULL)) AS t (a)"
+    )
+    DBI::dbFetch(res)$a
+  }
+  expect_identical(
+    fetch_bigint("integer64"),
+    bit64::as.integer64(c("1234567890123456789", NA))
+  )
+  expect_identical(fetch_bigint("character"), c("1234567890123456789", NA))
+  expect_identical(fetch_bigint("integer"), c(NA_integer_, NA_integer_))
+  expect_warning(out <- fetch_bigint("numeric"), "2\\^53")
+  expect_identical(out, c(1234567890123456789, NA))
+
+  # bit64 uses the bit pattern of -2^63 for NA, so that value is lost.
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb", bigint = "character")
+  res <- DBI::dbSendQuery(
+    con,
+    paste(
+      "SELECT CAST(-9223372036854775808 AS BIGINT) AS a,",
+      "CAST(-9223372036854775807 AS BIGINT) AS b"
+    )
+  )
+  df <- DBI::dbFetch(res)
+  expect_identical(df$a, NA_character_)
+  expect_identical(df$b, "-9223372036854775807")
+  expect_warning(DBI::dbDisconnect(con), "open result")
+})
+
 test_that("dbFetch() fetches partially and checks `n`", {
   con <- DBI::dbConnect(Kazam())
   res <- DBI::dbSendQuery(
