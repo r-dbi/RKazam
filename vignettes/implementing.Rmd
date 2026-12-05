@@ -489,3 +489,6 @@ so such tests get TODO entries too until both are converted.
    convert `dbFetchArrow()`: `glue_arrow_array()` asks the engine's client for the column types through `glue_call()` and converts the fetched data frame with nanoarrow as for the Kazam engine, so both engines give the same Arrow schema; duckdb's own Arrow output would need the query sent in duckdb's Arrow mode, which the client verbs do not know about.
    duckdb's 64-bit integers reach Arrow exactly, through an internal `bigint = "arrow"` mode of `glue_bigint()`.
    Removed the skip args for `arrow_send_query_trivial` and `arrow_send_query_params`; added those for the two timestamp round-trips that hit a nanoarrow precision warning, as for the Kazam engine.
+61. [#200](https://github.com/r-dbi/RKazam/pull/200):
+   convert `dbFetchArrowChunk()`: `glue_fetch_arrow_chunk()` only drops its skip, because `glue_arrow_array()` already works for both engines; both cut the same chunks of up to 1000 rows, with the same schema in every chunk, also in the empty chunk after the last row.
+   Removed the skip arg for `arrow_send_query_schema_stable`.

@@ -510,12 +510,13 @@ glue_fetch_arrow <- function(res) {
 # Fetches the next chunk of rows of a result as one Arrow array (nanoarrow),
 # for dbFetchArrowChunk().
 # DBI leaves the size of a chunk to the implementation:
-# Kazam asks the client for up to `n` rows, as a client library
-# fetches a batch of rows per round trip.
+# the glue asks the client of either engine for up to `n` rows,
+# as a client library fetches a batch of rows per round trip.
 # Once all rows have been fetched, the chunk has zero rows,
-# but still the columns and types of the result.
+# but still the columns and types of the result:
+# the types come from the client's column metadata, not from the rows,
+# so every chunk has the same schema.
 glue_fetch_arrow_chunk <- function(res, n = glue_arrow_chunk_size) {
-  glue_skip_if_duckdb(res@connection@state, "dbFetchArrowChunk()")
   glue_arrow_array(res, n)
 }
 
@@ -534,6 +535,10 @@ glue_arrow_chunk_size <- 1000L
 # a list of logicals.
 # So every chunk of a result has the same schema, even an empty chunk,
 # and both engines give the same schema for the same column types.
+# The schemas of the two engines match only where duckdb's column types
+# map to the same Kazam types: a typeless NULL is an INTEGER on duckdb
+# (an int32 column of NAs) but a BOOLEAN on Kazam,
+# and duckdb's UBIGINT looks like a BIGINT to the duckdb client.
 glue_arrow_array <- function(res, n) {
   glue_require_nanoarrow()
   data <- glue_fetch(res, n, bigint = "arrow")
