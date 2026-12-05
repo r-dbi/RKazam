@@ -1226,3 +1226,92 @@ test_that("COMMIT publishes the changes of the transaction", {
   # The transaction is over.
   expect_error(kazam_test_run(a, "COMMIT TRANSACTION"), "No transaction")
 })
+
+test_that("COMMIT matches table names regardless of case", {
+  dbname <- "kazam-test-commit-case"
+  a <- kazam_test_session(dbname)
+  b <- kazam_test_session(dbname)
+  on.exit({
+    kazam_server_request(a, list(op = "close_session"))
+    kazam_test_run(b, "DROP TABLE IF EXISTS x")
+    kazam_test_run(b, "DROP TABLE IF EXISTS y")
+    kazam_server_request(b, list(op = "close_session"))
+  })
+  kazam_test_run(a, "CREATE TABLE y (a INTEGER)")
+  kazam_test_run(a, "BEGIN")
+  kazam_test_run(a, "CREATE TABLE X (a INTEGER)")
+  kazam_test_run(a, "DROP TABLE y")
+  # Meanwhile, another session creates "x" and recreates "Y".
+  kazam_test_run(b, "CREATE TABLE x (b INTEGER)")
+  kazam_test_run(b, "DROP TABLE y")
+  kazam_test_run(b, "CREATE TABLE Y (b INTEGER)")
+  kazam_test_run(a, "COMMIT")
+  # "X" replaces "x" instead of standing next to it, and "Y" is dropped.
+  expect_identical(
+    kazam_server_request(b, list(op = "tables"))$tables,
+    "X"
+  )
+})
+
+test_that("COMMIT keeps a table dropped and recreated with another case", {
+  dbname <- "kazam-test-commit-recreate"
+  a <- kazam_test_session(dbname)
+  on.exit({
+    kazam_test_run(a, "DROP TABLE IF EXISTS y")
+    kazam_server_request(a, list(op = "close_session"))
+  })
+  kazam_test_run(a, "CREATE TABLE y (a INTEGER)")
+  kazam_test_run(a, "BEGIN")
+  kazam_test_run(a, "DROP TABLE y")
+  kazam_test_run(a, "CREATE TABLE Y (b INTEGER)")
+  kazam_test_run(a, "COMMIT")
+  expect_identical(
+    kazam_server_request(a, list(op = "tables"))$tables,
+    "Y"
+  )
+  expect_identical(kazam_test_run(a, "SELECT b FROM y")$columns$b, integer())
+})
+
+test_that("ROLLBACK parses, with or without TRANSACTION", {
+  expect_identical(kazam_sql_parse("ROLLBACK")$kind, "rollback")
+  expect_identical(kazam_sql_parse("rollback transaction;")$kind, "rollback")
+  expect_error(kazam_sql_parse("ROLLBACK WORK"), "Syntax error")
+})
+
+test_that("ROLLBACK discards the changes of the transaction", {
+  dbname <- "kazam-test-rollback"
+  a <- kazam_test_session(dbname)
+  on.exit({
+    for (name in c("changed", "dropped", "created")) {
+      kazam_test_run(a, paste("DROP TABLE IF EXISTS", name))
+    }
+    kazam_server_request(a, list(op = "close_session"))
+  })
+  expect_error(kazam_test_run(a, "ROLLBACK"), "No transaction is active")
+
+  kazam_test_run(a, "CREATE TABLE changed (a INTEGER)")
+  kazam_test_run(a, "CREATE TABLE dropped (a INTEGER)")
+  kazam_test_run(a, "CREATE TEMPORARY TABLE temp (a INTEGER)")
+
+  kazam_test_run(a, "BEGIN")
+  kazam_test_run(a, "INSERT INTO changed VALUES (1)")
+  kazam_test_run(a, "DROP TABLE dropped")
+  kazam_test_run(a, "CREATE TABLE created (a INTEGER)")
+  kazam_test_run(a, "INSERT INTO temp VALUES (2)")
+  expect_identical(kazam_test_run(a, "ROLLBACK")$rows_affected, 0L)
+  expect_null(kazam_server_session(a)$transaction)
+
+  expect_identical(
+    kazam_test_run(a, "SELECT a FROM changed")$columns$a,
+    integer()
+  )
+  expect_identical(
+    kazam_test_run(a, "SELECT a FROM dropped")$columns$a,
+    integer()
+  )
+  expect_error(kazam_test_run(a, "SELECT a FROM created"), "Table not found")
+  expect_identical(kazam_test_run(a, "SELECT a FROM temp")$columns$a, integer())
+
+  # The transaction is over.
+  expect_error(kazam_test_run(a, "ROLLBACK TRANSACTION"), "No transaction")
+})

@@ -538,6 +538,9 @@ kazam_sql_parse_statement <- function(p) {
   if (kazam_sql_at_keyword(p, "COMMIT")) {
     return(kazam_sql_parse_commit(p))
   }
+  if (kazam_sql_at_keyword(p, "ROLLBACK")) {
+    return(kazam_sql_parse_rollback(p))
+  }
   kazam_sql_parse_query(p)
 }
 
@@ -682,6 +685,13 @@ kazam_sql_parse_commit <- function(p) {
   kazam_sql_expect_keyword(p, "COMMIT")
   kazam_sql_accept_keyword(p, "TRANSACTION")
   list(kind = "commit")
+}
+
+# ROLLBACK ends the transaction and discards its changes, see "Transactions".
+kazam_sql_parse_rollback <- function(p) {
+  kazam_sql_expect_keyword(p, "ROLLBACK")
+  kazam_sql_accept_keyword(p, "TRANSACTION")
+  list(kind = "rollback")
 }
 
 kazam_sql_parse_query <- function(p) {
@@ -1905,7 +1915,8 @@ kazam_sql_eval_statement <- function(ast, ctx) {
     delete = kazam_sql_eval_delete(ast, ctx),
     drop = kazam_sql_eval_drop(ast, ctx),
     begin = kazam_server_begin(ctx$session),
-    commit = kazam_server_commit(ctx$session)
+    commit = kazam_server_commit(ctx$session),
+    rollback = kazam_server_rollback(ctx$session)
   )
 }
 
@@ -2181,6 +2192,9 @@ kazam_server_begin <- function(session) {
 # and tables that the transaction dropped are removed,
 # even if another session changed them in the meantime (last commit wins).
 # Tables the transaction did not touch keep the other sessions' changes.
+# Names are matched regardless of case, like everywhere else:
+# if another session created "x" while this transaction created "X",
+# "X" replaces "x" instead of standing next to it.
 kazam_server_commit <- function(session) {
   transaction <- session$transaction
   if (is.null(transaction)) {
@@ -2188,20 +2202,43 @@ kazam_server_commit <- function(session) {
   }
   database <- session$database$tables
   snapshot <- transaction$snapshot
+  # Drops come first: a transaction that dropped "y" and then created "Y"
+  # must end up with "Y", which removing "y" afterwards would delete again.
+  dropped <- setdiff(names(snapshot), ls(transaction$shared, all.names = TRUE))
+  for (name in dropped) {
+    kazam_server_remove_table(database, name)
+  }
   for (name in ls(transaction$shared, all.names = TRUE)) {
     relation <- get(name, envir = transaction$shared, inherits = FALSE)
     if (!identical(relation, snapshot[[name]])) {
+      kazam_server_remove_table(database, name)
       assign(name, relation, envir = database)
     }
   }
-  dropped <- setdiff(names(snapshot), ls(transaction$shared, all.names = TRUE))
-  rm(
-    list = intersect(dropped, ls(database, all.names = TRUE)),
-    envir = database
-  )
   # Temporary tables belong to this session alone, so the working copy
   # simply replaces them.
   session$temp_tables <- transaction$temp
+  session$transaction <- NULL
+  0L
+}
+
+# Removes the table from one scope, whatever the case of its stored name;
+# does nothing if there is no such table.
+kazam_server_remove_table <- function(tables, name) {
+  key <- kazam_server_table_key(tables, name)
+  if (!is.null(key)) {
+    rm(list = key, envir = tables)
+  }
+}
+
+# Ends the transaction of the session and discards its changes;
+# the statement affects no rows.
+# The transaction never wrote to the originals,
+# so dropping the working copies is all it takes.
+kazam_server_rollback <- function(session) {
+  if (is.null(session$transaction)) {
+    kazam_server_error("No transaction is active.")
+  }
   session$transaction <- NULL
   0L
 }

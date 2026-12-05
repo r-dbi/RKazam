@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbRollback
 #' @usage NULL
 dbRollback_KazamConnection <- function(conn, ...) {
-  testthat::skip("Not yet implemented: dbRollback(Connection)")
+  glue_rollback(conn)
 }
 #' @rdname DBI
 #' @export

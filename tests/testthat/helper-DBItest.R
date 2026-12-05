@@ -21,16 +21,6 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
-    # TODO: Remove when dbRollback() is implemented.
-    # These tests begin a transaction on the connection that all tests share
-    # and then skip at the dbRollback() stub, which leaves the transaction open:
-    # later tests would run inside it, and their dbBegin() would fail.
-    "begin_rollback_return_value",
-    "begin_rollback",
-    "begin_write_rollback",
-    "with_transaction_error_nested",
-    "with_transaction_failure",
-    "with_transaction_break",
     # Kazam server: BIGINT is stored as a double, exact only up to 2^53,
     # so 64-bit integers beyond that cannot be returned without loss
     "data_64_bit_lossless",
