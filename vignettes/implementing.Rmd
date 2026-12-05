@@ -464,3 +464,6 @@ since then, only the few tests that skip at a result method converted later leak
 55. [#194](https://github.com/r-dbi/RKazam/pull/194):
    convert `dbListFields()`: `glue_list_fields()` calls the client verb `table_columns` through `glue_call()`, and the new `duckdb_client_table_columns()` reads duckdb's catalog `duckdb_columns()` with the name bound as a parameter and finds the table as `duckdb_client_tables()` does (regardless of ASCII case, temporary tables first, then the search path, views included), keeping the table's column order; unlike `DESCRIBE`, it never takes a file name, URL, or system view for a table.
    No skip args changed.
+56. [#195](https://github.com/r-dbi/RKazam/pull/195):
+   convert `dbListObjects()`: `glue_list_objects()` gets the table names through `glue_call()` and the client verb `tables`, so a duckdb connection reuses `duckdb_client_tables()` and its objects always agree with `dbListTables()`.
+   The glue does not expose duckdb's schemas, so, as for Kazam, no object is a prefix and a prefix gives an empty result; no skip args changed.

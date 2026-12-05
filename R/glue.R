@@ -157,11 +157,16 @@ glue_list_tables <- function(conn) {
 # named by an Id with only a table component, and none is a prefix.
 # For the same reason, nothing lies below a prefix:
 # any prefix gives an empty result, once the connection is known to be open.
+# The tables are those of glue_list_tables(), for either engine.
+# duckdb has schemas, but the glue does not expose them
+# (as for table names, see glue_table_name()),
+# so a duckdb connection lists its objects the same way,
+# and the objects always agree with dbListTables(), as DBI requires.
+# A prefix is only validated here and never sent to the engine.
 glue_list_objects <- function(conn, prefix = NULL) {
-  glue_skip_if_duckdb(conn@state, "dbListObjects()")
   client <- glue_client(conn)
   if (is.null(prefix)) {
-    tables <- kazam_client_tables(client)
+    tables <- glue_call(conn@state, "tables", client)
   } else {
     # DBI asks for prefixes to be processed with dbUnquoteIdentifier(),
     # which rejects anything that is not a valid identifier.
