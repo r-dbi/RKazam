@@ -770,3 +770,15 @@ test_that("dbGetRowCount() on an Arrow result counts the rows fetched as Arrow",
   DBI::dbClearResult(res)
   expect_error(DBI::dbGetRowCount(res), "cleared")
 })
+
+test_that("dbGetRowsAffected() on an Arrow result is zero for a query", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_identical(DBI::dbGetRowsAffected(res), 0L)
+  DBI::dbFetchArrow(res)
+  expect_identical(DBI::dbGetRowsAffected(res), 0L)
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetRowsAffected(res), "cleared")
+})
