@@ -260,18 +260,21 @@ glue_rollback <- function(conn) {
 # Without `params`, a statement with placeholders waits for values from dbBind().
 # A statement that fails to execute is finalized, so that the server forgets it.
 glue_send_query <- function(conn, statement, params = NULL) {
-  glue_skip_if_duckdb(conn@state, "dbSendQuery()")
+  if (!is.null(params)) {
+    # Binding is converted to duckdb with dbBind(), see glue_bind_statement().
+    glue_skip_if_duckdb(conn@state, "dbBind()")
+  }
   client <- glue_client(conn)
-  stmt <- kazam_client_prepare(client, statement)
-  if (!is.null(params) || kazam_client_n_params(stmt) == 0) {
+  stmt <- glue_call(conn@state, "prepare", client, statement)
+  if (!is.null(params) || glue_call(conn@state, "n_params", stmt) == 0) {
     tryCatch(
       if (is.null(params)) {
-        kazam_client_execute(stmt)
+        glue_call(conn@state, "execute", stmt)
       } else {
         glue_bind_statement(stmt, params)
       },
       error = function(e) {
-        kazam_client_finalize(stmt)
+        glue_call(conn@state, "finalize", stmt)
         stop(e)
       }
     )
@@ -731,7 +734,7 @@ glue_result_is_valid <- function(res) {
 glue_close_result_of <- function(conn) {
   result <- conn@state$result
   conn@state$result <- NULL
-  glue_finalize_result(result)
+  glue_finalize_result(result, conn@state)
 }
 
 # Clears a result: the client finalizes the statement,
@@ -745,7 +748,7 @@ glue_clear_result <- function(res) {
   if (identical(conn_state$result, res@state)) {
     conn_state$result <- NULL
   }
-  if (!glue_finalize_result(res@state)) {
+  if (!glue_finalize_result(res@state, conn_state)) {
     warning("The result has already been cleared.", call. = FALSE)
   }
   invisible(TRUE)
@@ -755,11 +758,12 @@ glue_clear_result <- function(res) {
 # The state forgets the statement: dbFetch() and friends then know
 # that the result has been cleared.
 # Returns whether the statement was open.
-glue_finalize_result <- function(state) {
+# `conn_state` is the state of the result's connection, which knows the engine.
+glue_finalize_result <- function(state, conn_state) {
   if (is.null(state) || is.null(state$statement)) {
     return(FALSE)
   }
-  kazam_client_finalize(state$statement)
+  glue_call(conn_state, "finalize", state$statement)
   state$statement <- NULL
   TRUE
 }

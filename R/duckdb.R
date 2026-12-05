@@ -43,7 +43,7 @@ duckdb_client_connect <- function(dbname) {
   con <- new.env(parent = emptyenv())
   con$dbname <- dbname
   con$private <- private
-  con$connection <- DBI::dbConnect(driver)
+  con$connection <- DBI::dbConnect(driver, bigint = duckdb_client_bigint())
   class(con) <- "duckdb_client_connection"
   con
 }
@@ -77,6 +77,29 @@ duckdb_client_close_databases <- function() {
 # in the user's home directory, which a test run must not touch.
 duckdb_client_driver <- function() {
   duckdb::duckdb(shared_home = FALSE)
+}
+
+# How duckdb returns 64-bit integers to R: exactly, as integer64,
+# if the suggested bit64 package is installed, otherwise as doubles,
+# which are exact only up to 2^53. The glue converts them as asked.
+# Without bit64, a BIGINT column cannot be told from a DOUBLE one
+# and is reported as DOUBLE, see duckdb_client_column_type().
+duckdb_client_bigint <- function() {
+  if (requireNamespace("bit64", quietly = TRUE)) "integer64" else "numeric"
+}
+
+# Runs `code`, which calls duckdb, and turns duckdb's errors into errors
+# that look like the Kazam client's: only the message of the database,
+# without the R call and without the lines that tell where in duckdb's
+# R bindings the error was raised ("Context:") and its "Error type:".
+# The new error is a plain simpleError, like the Kazam client's, on purpose:
+# the class "duckdb_error" would tell which engine is behind the connection.
+duckdb_client_rethrow <- function(code) {
+  tryCatch(code, duckdb_error = function(e) {
+    lines <- strsplit(conditionMessage(e), "\n")[[1]]
+    lines <- lines[!grepl("^\\S* ?(Context|Error type): ", lines)]
+    stop(paste(lines, collapse = "\n"), call. = FALSE)
+  })
 }
 
 # Like kazam_client_is_open(), tells whether a connection handle can be used.
@@ -131,4 +154,253 @@ duckdb_client_types <- function() {
     duckdb_client_cache$types <- toupper(DBI::dbGetQuery(con, sql)$type_name)
   }
   duckdb_client_cache$types
+}
+
+# Statements -------------------------------------------------------------------
+
+# Like kazam_client_prepare(), prepares a statement and returns a handle,
+# an environment of class "duckdb_client_statement" with the same fields
+# as the Kazam client's, except that the duckdb result stands in for
+# the server's statement id: it is NULL once the statement has been finalized.
+# duckdb prepares the SQL when it is sent; a statement without placeholders
+# is also run right away and its rows are kept by duckdb until they are fetched,
+# so preparing and executing it cost one call to duckdb.
+# A statement with placeholders waits for values, as in the Kazam client.
+duckdb_client_prepare <- function(con, sql) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  if (duckdb_client_is_multi_statement(sql)) {
+    # duckdb would run all statements but keep only the result of the last.
+    stop("Only one SQL statement can be sent at a time.", call. = FALSE)
+  }
+  stmt <- new.env(parent = emptyenv())
+  stmt$connection <- con
+  stmt$sql <- sql
+  stmt$result <- duckdb_client_rethrow(DBI::dbSendQuery(con$connection, sql))
+  # The prepared statement knows the number of its placeholders,
+  # as duckdb_nparams() does in duckdb's C API.
+  # duckdb's R package offers no function for that: `stmt_lst` is internal
+  # to duckdb's result objects, as are `return_type` and `env` below.
+  stmt$n_params <- stmt$result@stmt_lst$n_param
+  # Whether duckdb has run the statement since it was prepared or executed,
+  # see duckdb_client_execute().
+  stmt$fresh <- stmt$n_params == 0
+  stmt$columns <- NULL
+  stmt$completed <- FALSE
+  stmt$row_count <- 0L
+  stmt$rows_affected <- NA_integer_
+  class(stmt) <- "duckdb_client_statement"
+  stmt
+}
+
+# Like kazam_client_n_params().
+duckdb_client_n_params <- function(stmt) {
+  stmt$n_params
+}
+
+# Like kazam_client_execute(), runs the statement and describes its result.
+# For a statement without placeholders duckdb did that when preparing;
+# executing it again sends the SQL again, because duckdb runs
+# such a statement only once.
+# As for the Kazam client, a query reports its columns,
+# any other statement, such as INSERT, has none and is complete at once.
+duckdb_client_execute <- function(stmt) {
+  if (is.null(stmt$result)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  if (stmt$n_params > 0) {
+    stop("The duckdb client cannot bind values yet.", call. = FALSE)
+  }
+  if (!stmt$fresh) {
+    DBI::dbClearResult(stmt$result)
+    stmt$result <- NULL
+    stmt$result <- duckdb_client_rethrow(
+      DBI::dbSendQuery(stmt$connection$connection, stmt$sql)
+    )
+  }
+  stmt$fresh <- FALSE
+
+  # Whether the statement returns rows: duckdb tells that by the kind
+  # of result it prepared, internal to its result objects like `n_param`.
+  # Not only SELECT returns rows, also e.g. INSERT ... RETURNING, PRAGMA,
+  # and EXPLAIN.
+  query <- identical(stmt$result@stmt_lst$return_type, "QUERY_RESULT")
+  if (query) {
+    stmt$columns <- duckdb_client_columns_of(stmt$result)
+  } else {
+    stmt$columns <- list(names = character(), types = character())
+  }
+  stmt$completed <- !query
+  stmt$rows_affected <- as.integer(DBI::dbGetRowsAffected(stmt$result))
+  stmt$row_count <- 0L
+  invisible(stmt)
+}
+
+# Whether `sql` holds more than one statement: a semicolon that is followed
+# by more than white space and comments.
+# The SQL is scanned once from left to right, as duckdb's lexer does,
+# so that a semicolon, a quote, or a comment marker inside one construct
+# does not count for another: 'strings' and E'strings' (with \ escapes),
+# "quoted names" (a doubled quote stands for itself in both),
+# -- comments to the end of the line, /* nested /* comments */ */,
+# and $$dollar$$ or $tag$dollar$tag$ quotes.
+# An unterminated construct counts as a single statement:
+# duckdb then reports the syntax error.
+duckdb_client_is_multi_statement <- function(sql) {
+  chars <- strsplit(sql, "")[[1]]
+  n <- length(chars)
+  at <- function(i, text) {
+    identical(substr(sql, i, i + nchar(text) - 1), text)
+  }
+  # The position just after the closing `quote` of a construct whose content
+  # starts at `i`, or NA if it is unterminated.
+  # A doubled quote stands for itself; in E'strings', so does \'.
+  skip_quoted <- function(i, quote, backslash = FALSE) {
+    while (i <= n) {
+      if (backslash && chars[[i]] == "\\") {
+        i <- i + 2
+      } else if (chars[[i]] == quote) {
+        if (i < n && chars[[i + 1]] == quote) {
+          i <- i + 2
+        } else {
+          return(i + 1)
+        }
+      } else {
+        i <- i + 1
+      }
+    }
+    NA
+  }
+
+  semicolon <- FALSE
+  i <- 1
+  while (!is.na(i) && i <= n) {
+    char <- chars[[i]]
+    if (at(i, "--")) {
+      newline <- regexpr("\n", substr(sql, i, n), fixed = TRUE)
+      i <- if (newline < 0) n + 1 else i + newline
+    } else if (at(i, "/*")) {
+      depth <- 1
+      i <- i + 2
+      while (depth > 0 && i <= n) {
+        if (at(i, "/*")) {
+          depth <- depth + 1
+          i <- i + 2
+        } else if (at(i, "*/")) {
+          depth <- depth - 1
+          i <- i + 2
+        } else {
+          i <- i + 1
+        }
+      }
+      if (depth > 0) {
+        return(FALSE)
+      }
+    } else if (grepl("\\s", char) || (semicolon && char == ";")) {
+      # Empty statements between semicolons do not count.
+      i <- i + 1
+    } else if (semicolon) {
+      return(TRUE)
+    } else if (char == ";") {
+      semicolon <- TRUE
+      i <- i + 1
+    } else if (char == "'" || char == '"') {
+      i <- skip_quoted(i + 1, char)
+    } else if (
+      char %in%
+        c("E", "e") &&
+        i < n &&
+        chars[[i + 1]] == "'" &&
+        (i == 1 || !grepl("[[:alnum:]_$]", chars[[i - 1]]))
+    ) {
+      i <- skip_quoted(i + 2, "'", backslash = TRUE)
+    } else if (
+      char == "$" && (i == 1 || !grepl("[[:alnum:]_]", chars[[i - 1]]))
+    ) {
+      # A tag does not start with a digit, so $1 is a placeholder.
+      tag <- regmatches(
+        substr(sql, i, n),
+        regexpr("^\\$([A-Za-z_][A-Za-z0-9_]*)?\\$", substr(sql, i, n))
+      )
+      if (length(tag) == 0) {
+        i <- i + 1
+      } else {
+        rest <- substr(sql, i + nchar(tag), n)
+        end <- regexpr(tag, rest, fixed = TRUE)
+        if (end < 0) {
+          return(FALSE)
+        }
+        i <- i + nchar(tag) + end + nchar(tag) - 1
+      }
+    } else {
+      i <- i + 1
+    }
+  }
+  FALSE
+}
+
+# The names and Kazam types, see kazam_client_types(), of the columns
+# of an executed duckdb result, from what duckdb's prepared statement
+# reports about them: their names and the R classes duckdb converts them to,
+# in `stmt_lst`, which is internal to duckdb's result objects.
+# Before values are bound, duckdb may not know a column's type
+# ("unknown", e.g. for `SELECT $1`): the rows, which duckdb has converted
+# to R by now (in `env`, also internal), tell it then.
+duckdb_client_columns_of <- function(result) {
+  rows <- result@env$resultset
+  names <- result@stmt_lst$names
+  rtypes <- result@stmt_lst$rtypes
+  if (identical(names, "unknown")) {
+    names <- names(rows)
+    rtypes <- rep("unknown", length(rows))
+  }
+  types <- character(length(rows))
+  for (i in seq_along(rows)) {
+    types[[i]] <- duckdb_client_column_type(rtypes[[i]], rows[[i]])
+  }
+  list(names = names, types = types)
+}
+
+# The Kazam type of a column with R class `rtype`, as duckdb reports it,
+# and values `x`.
+# duckdb reports all 64-bit integers and doubles as "numeric":
+# the rows are integer64 for BIGINT if bit64 is installed,
+# see duckdb_client_bigint().
+# Other types that duckdb converts to the same classes as Kazam's types
+# cannot be told apart: e.g. INTERVAL and TIME WITH TIME ZONE look like TIME,
+# UBIGINT like BIGINT. Lists and structs have no counterpart in Kazam.
+duckdb_client_column_type <- function(rtype, x) {
+  if (identical(rtype, "unknown")) {
+    rtype <- class(x)[[1]]
+    if (inherits(x, "integer64")) {
+      rtype <- "numeric"
+    } else if (is.list(x) && !is.data.frame(x)) {
+      is_raw <- vapply(x, function(v) is.null(v) || is.raw(v), logical(1))
+      rtype <- if (all(is_raw)) "raw" else "list"
+    }
+  }
+  switch(
+    rtype,
+    integer = "INTEGER",
+    numeric = if (inherits(x, "integer64")) "BIGINT" else "DOUBLE",
+    character = ,
+    factor = "VARCHAR",
+    logical = "BOOLEAN",
+    Date = "DATE",
+    difftime = "TIME",
+    POSIXct = "TIMESTAMP",
+    raw = "BLOB",
+    stop("Unsupported duckdb column type: ", rtype, call. = FALSE)
+  )
+}
+
+# Like kazam_client_finalize(), frees the result, which duckdb holds until then.
+# Finalizing again, or after the connection has been closed, does nothing.
+duckdb_client_finalize <- function(stmt) {
+  if (!is.null(stmt$result) && duckdb_client_is_open(stmt$connection)) {
+    DBI::dbClearResult(stmt$result)
+  }
+  stmt$result <- NULL
+  invisible(stmt)
 }

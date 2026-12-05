@@ -157,6 +157,31 @@ test_that("only one result can be open per connection", {
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
 
+test_that("the duckdb engine sends queries and statements through duckdb_client_*()", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  res <- DBI::dbSendQuery(con, "SELECT 1.5 AS a")
+  expect_s3_class(res@state$statement, "duckdb_client_statement")
+  expect_identical(res@state$statement$columns$types, "DOUBLE")
+  expect_identical(con@state$result, res@state)
+
+  # The previous result is finalized, as for the Kazam engine.
+  expect_warning(
+    res2 <- DBI::dbSendStatement(con, "CREATE TABLE t (a INTEGER)"),
+    "previous result"
+  )
+  expect_null(res@state$statement)
+  expect_true(res2@state$statement$completed)
+
+  # A failing query leaves the open result alone.
+  expect_error(DBI::dbSendQuery(con, "SELLECT"), "SELLECT")
+  expect_s3_class(res2@state$statement, "duckdb_client_statement")
+  # Placeholders wait for values; binding is not converted yet.
+  expect_warning(DBI::dbSendQuery(con, "SELECT ? AS a"), "previous result")
+  expect_warning(DBI::dbDisconnect(con), "open result")
+  expect_error(DBI::dbSendQuery(con, "SELECT 1"), "closed")
+})
+
 test_that("dbFetch() returns data frames of the types DBI asks for", {
   con <- DBI::dbConnect(Kazam())
   res <- DBI::dbSendQuery(

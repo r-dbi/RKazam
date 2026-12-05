@@ -77,6 +77,17 @@ make_duckdb_context <- function() {
       if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
       # The Arrow methods need nanoarrow, which is only suggested
       if (!requireNamespace("nanoarrow", quietly = TRUE)) "arrow_.*",
+      # TODO: Remove when dbClearResult() is converted to duckdb.
+      # Most tests skip before clearing their result, which stays open
+      # on the shared connection, so the next query warns
+      # "Closing the previous result set"; these tests expect no warning.
+      "send_query_result_valid",
+      "send_statement_result_valid",
+      "arrow_send_query_result_valid",
+      # TODO: Remove when dbExistsTable() is converted to duckdb.
+      # The first part skips in dbWriteTableArrow() before writing the table
+      # that the other parts read.
+      "arrow_write_table_arrow_visible_in_other_connection",
       NULL
     )
   )
