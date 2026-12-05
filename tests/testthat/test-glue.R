@@ -482,6 +482,30 @@ test_that("dbListTables() lists tables, also temporary ones", {
   expect_error(dbListTables(con), "closed")
 })
 
+test_that("dbListObjects() lists tables as Ids, none of them a prefix", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  objects <- dbListObjects(con)
+  expect_identical(names(objects), c("table", "is_prefix"))
+  expect_identical(nrow(objects), 0L)
+  dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+  dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  objects <- dbListObjects(con)
+  expect_setequal(
+    vapply(objects$table, function(x) x@name[["table"]], character(1)),
+    c("My Table", "t")
+  )
+  expect_identical(objects$is_prefix, c(FALSE, FALSE))
+  # Kazam has no schemas, so nothing lies below a prefix.
+  expect_identical(nrow(dbListObjects(con, prefix = Id(schema = "s"))), 0L)
+  expect_identical(nrow(dbListObjects(con, prefix = "s")), 0L)
+  expect_error(dbListObjects(con, prefix = 1), "SQL, Id, or character")
+  dbDisconnect(con)
+  on.exit()
+  expect_error(dbListObjects(con), "closed")
+  expect_error(dbListObjects(con, prefix = Id(schema = "s")), "closed")
+})
+
 test_that("dbExistsTable() accepts plain, quoted, and Id names", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))

@@ -70,7 +70,7 @@ where the DBI package talks to a client library, and the client library talks to
    sessions with temporary tables and transactions,
    a tokenizer, parser, and evaluator for SQL,
    and the storage of tables as typed columns.
-5. **duckdb** (`R/duckdb.R`, planned for the second phase):
+5. **duckdb** (`R/duckdb.R`, introduced by the second phase, after the home-grown back end):
    `duckdb_client_*()` functions with the same signatures and semantics as `kazam_client_*()`,
    implemented by wrapping the duckdb package.
    The glue will then call these instead of the home-grown client.
@@ -355,3 +355,7 @@ and every later `dbBegin()` on that connection fails.
 36. [#175](https://github.com/r-dbi/RKazam/pull/175):
    implement `dbBindArrow()` for Arrow results: the glue converts the Arrow stream to R vectors with nanoarrow and binds them through the same `glue_bind()` as `dbBind()`, so types map as for data frame parameters.
    All `arrow_stream_bind_*` tests now run; no skip args changed.
+37. [#176](https://github.com/r-dbi/RKazam/pull/176):
+   implement `dbListObjects()` through `glue_list_objects()`, which wraps the table names from `kazam_client_tables()` in `Id(table = ...)` objects;
+   Kazam has no schemas, so no object is a prefix, and a prefix gives an empty result.
+   This was the last method backed by new client or server code; no skip args changed.
