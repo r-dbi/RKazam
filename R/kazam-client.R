@@ -236,10 +236,21 @@ kazam_client_bind <- function(stmt, params) {
     stop("The statement has been finalized.", call. = FALSE)
   }
   # The server stores BIGINT as a double; 64-bit integers from the bit64 package
-  # are converted here, exactly up to 2^53 (bit64 warns about the others).
+  # are converted here, exactly up to 2^53 in absolute value.
+  # The client warns once for all values beyond that,
+  # instead of bit64's warning for each value that it converts,
+  # and only once the server has accepted the values.
+  is_inexact <- vapply(
+    params,
+    function(param) {
+      inherits(param$value, "integer64") &&
+        any(abs(param$value) > 2^53, na.rm = TRUE)
+    },
+    logical(1)
+  )
   params <- lapply(params, function(param) {
     if (inherits(param$value, "integer64")) {
-      param$value <- as.double(param$value)
+      param$value <- suppressWarnings(as.double(param$value))
     }
     param
   })
@@ -247,6 +258,12 @@ kazam_client_bind <- function(stmt, params) {
     stmt$connection$session,
     list(op = "bind", statement = stmt$id, params = params)
   )
+  if (any(is_inexact)) {
+    warning(
+      "Values of 64-bit integers beyond 2^53 may be inexact.",
+      call. = FALSE
+    )
+  }
   # The result of an earlier execution is gone:
   # nothing has been fetched from the next one yet.
   stmt$columns <- NULL

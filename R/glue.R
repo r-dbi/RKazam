@@ -22,10 +22,12 @@ glue_driver_is_valid <- function(drv) {
 # DBI asks for the version of the back-end package and of the client library.
 # The package version comes from R, the client reports its own version,
 # and both are returned as package_version objects so that they can be compared.
+# A driver has no engine: it reports the client of the default engine, duckdb,
+# as a connection with the default `engine` would use it.
 glue_driver_info <- function(drv) {
   list(
     driver.version = utils::packageVersion(utils::packageName()),
-    client.version = package_version(kazam_client_version())
+    client.version = package_version(duckdb_client_version())
   )
 }
 
@@ -53,6 +55,12 @@ glue_fresh_state <- function(object) {
   object
 }
 
+# Whether bit64 is installed: it holds 64-bit integers exactly,
+# but is only suggested. A function of its own, so that tests can pretend it is missing.
+glue_has_bit64 <- function() {
+  requireNamespace("bit64", quietly = TRUE)
+}
+
 # Engines ---------------------------------------------------------------------
 
 # A connection talks to one of two engines, chosen by dbConnect(engine = ):
@@ -72,7 +80,7 @@ glue_call <- function(state, verb, ...) {
 
 # Opens a client connection to the database with the chosen engine
 # and keeps its handle in a new state environment for the KazamConnection object.
-glue_connect <- function(dbname, bigint = "numeric", engine = "kazam") {
+glue_connect <- function(dbname, bigint = "numeric", engine) {
   state <- glue_new_state()
   state$engine <- engine
   state$client <- glue_call(state, "connect", dbname)
@@ -335,21 +343,6 @@ glue_bind_arrow <- function(res, params) {
   }
   values <- as.list(nanoarrow::convert_array_stream(stream, to = ptype))
 
-  # The Kazam server stores BIGINT as a double, exact only up to 2^53,
-  # see glue_bigint(): beyond that, the value it stores may differ from the one sent.
-  # duckdb stores 64-bit integers, and the duckdb client binds integer64 exactly,
-  # see glue_param().
-  is_inexact <- identical(res@connection@state$engine, "kazam")
-  for (x in values[is_int64 & is_inexact]) {
-    if (any(abs(x) >= 2^53, na.rm = TRUE)) {
-      warning(
-        "Values of 64-bit integers beyond 2^53 may be inexact.",
-        call. = FALSE
-      )
-      break
-    }
-  }
-
   if (all(names(values) == "")) {
     names(values) <- NULL
   }
@@ -416,7 +409,7 @@ glue_bind_statement <- function(state, stmt, params) {
 # Converts an R vector to a typed value for the client:
 # its Kazam type, as dbDataType() maps it (see glue_data_type()),
 # and its values in the storage the server uses for that type
-# (see kazam_server_types), without any R classes.
+# (see kazam_server_types), without any R classes except integer64 for BIGINT.
 # Dates are days and timestamps seconds since 1970-01-01 UTC,
 # whatever the time zone they are displayed in;
 # times of day are seconds since midnight, whatever their units.

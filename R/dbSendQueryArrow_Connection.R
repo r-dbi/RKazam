@@ -14,5 +14,10 @@ dbSendQueryArrow_KazamConnection <- function(conn, statement, ..., params = NULL
   )
 }
 #' @rdname DBI
+# The generic dispatches on `conn` and `statement`, as dbSendQuery() does.
+# With `statement` left as ANY, the name roxygen2 gives the method in the docs
+# would depend on whether duckdb is loaded when it runs
+# (`KazamConnection,ANY` or `KazamConnection`), and R registers it as `KazamConnection`.
+# A class for `statement` gives one name everywhere.
 #' @export
-setMethod("dbSendQueryArrow", "KazamConnection", dbSendQueryArrow_KazamConnection)
+setMethod("dbSendQueryArrow", c("KazamConnection", "character"), dbSendQueryArrow_KazamConnection)

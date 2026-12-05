@@ -33,7 +33,8 @@ The back end is built in two phases.
 
 Each step is one pull request that turns a `skip()` into an implementation,
 or that removes entries from the list of tests skipped by default.
-The steps are listed at the end of this article.
+The steps are listed at the end of this article,
+after [The end state](#the-end-state), which describes the result.
 
 
 ## Architecture
@@ -74,6 +75,7 @@ where the DBI package talks to a client library, and the client library talks to
    `duckdb_client_*()` functions with the same signatures and semantics as `kazam_client_*()`,
    implemented by wrapping the duckdb package.
    The glue calls these instead of the home-grown client for connections opened with `engine = "duckdb"`,
+   the default since step 63,
    see [Switching to duckdb](#switching-to-duckdb).
 
 In short, the creation of environments that store connection state belongs in the glue,
@@ -123,7 +125,11 @@ because DBItest runs against the context created last.
 `test-DBItest.R` creates the Kazam context right before running the tests,
 and `tests/testthat/test-DBItest-duckdb.R` does the same for the duckdb engine,
 with its own `default_skip`.
-Loading the helpers creates the Kazam context, so `DBItest::test_some()` works as before.
+Since step 63, the duckdb context is the default one, named `RKazam`, as duckdb is the default engine:
+loading the helpers creates it, so `DBItest::test_some()` tests the duckdb engine,
+and `test-DBItest.R` restores it after running the Kazam context, named `RKazam-kazam`,
+so that neither file leaves its context to the other one.
+To work on one test with the Kazam engine, call `make_kazam_context()` first.
 
 Unit tests for the glue live in `tests/testthat/test-glue.R`,
 those for the client in `tests/testthat/test-kazam-client.R`,
@@ -221,7 +227,7 @@ so both engines live side by side until the switch is complete:
 con <- dbConnect(Kazam(), engine = "duckdb")
 ```
 
-`engine` is `"kazam"` by default, until the last step of the phase makes `"duckdb"` the default.
+`engine` was `"kazam"` by default, until the last step of the phase made `"duckdb"` the default.
 The glue keeps the engine in the state of the connection
 and calls the client verbs through `glue_call()`, which picks `kazam_client_<verb>()` or `duckdb_client_<verb>()`.
 Because `R/duckdb.R` offers the same verbs, with the same arguments and return values,
@@ -255,6 +261,48 @@ since then, only the few tests that skip at a result method converted later leak
 Open transactions leak the same way:
 a test that begins a transaction on the shared connection and skips at `dbCommit()` or `dbRollback()` leaves it open for all later tests,
 so such tests get TODO entries too until both are converted.
+
+## The end state
+
+After the last step, a connection uses duckdb unless it asks for the home-grown engine,
+and both engines pass the same DBItest suite with the same few entries in `default_skip`:
+
+```r
+con <- dbConnect(Kazam())                   # duckdb, the default
+con <- dbConnect(Kazam(), engine = "kazam") # the home-grown client and server
+```
+
+- **duckdb** (`R/duckdb.R`) is what a real back end looks like:
+  the client verbs wrap a native database library, here the duckdb package,
+  and adapt it to the client API that the glue expects,
+  with statement handles, Kazam's type names, and Kazam's messages for errors such as a closed connection.
+  A back end for another database starts from here and replaces the library underneath.
+- **kazam** (`R/kazam-client.R` and `R/kazam-server.R`) shows what such a library does behind its API:
+  sessions, a SQL tokenizer, parser, and evaluator, typed storage, and transactions,
+  with a request-and-reply protocol between client and server.
+  It supports only the SQL that DBItest needs and stores BIGINT values as doubles, exact only up to 2^53.
+  It stays as teaching material, and as a second implementation of the client API that keeps the glue independent of either engine.
+
+The DBI methods and the glue are shared:
+`glue_call()` picks the client verb of the connection's engine, and nothing else depends on it.
+duckdb is imported, because the default connection needs it;
+bit64, blob, and nanoarrow are suggested, because each is needed only for an optional feature,
+and testthat only for the tests.
+
+The steps below form a stack of pull requests, each based on the one before,
+so that each diff shows exactly one step:
+
+- Steps 1 to 38 ([#139](https://github.com/r-dbi/RKazam/pull/139) to [#177](https://github.com/r-dbi/RKazam/pull/177)) build the home-grown back end, one DBI method per step:
+  the driver, connections, results, statements, parameters, the catalog of tables, transactions, and Arrow.
+  Read a step top down: the DBI method, the glue, the client, the server,
+  then the tests and the changes to `default_skip`.
+- Step 39 ([#178](https://github.com/r-dbi/RKazam/pull/178)) adds the engine switch, the duckdb client, and the second DBItest context.
+- Steps 40 to 62 ([#179](https://github.com/r-dbi/RKazam/pull/179) to [#201](https://github.com/r-dbi/RKazam/pull/201)) convert one method each:
+  a new `duckdb_client_<verb>()` and a `glue_call()` in the glue.
+  Comparing such a step with the step of the first phase that implemented the same method
+  shows how much of the work a native library does.
+- Step 63 ([#202](https://github.com/r-dbi/RKazam/pull/202)) makes duckdb the default.
+
 
 ## Steps
 
@@ -497,3 +545,6 @@ so such tests get TODO entries too until both are converted.
 62. [#201](https://github.com/r-dbi/RKazam/pull/201):
    convert `dbBindArrow()`: `glue_bind_arrow()` drops the last skip of the glue and binds the converted stream through `glue_bind()`, the same path as `dbBind()`, so times are bound as text on duckdb as there; an integer64 now reaches the duckdb client unchanged, so 64-bit integers stay exact, while the Kazam client converts it to the double its server stores.
    `glue_skip_if_duckdb()` has no callers left and is removed; no skip args changed.
+63. [#202](https://github.com/r-dbi/RKazam/pull/202):
+   make `"duckdb"` the default engine of `dbConnect()`, which moves duckdb from Suggests to Imports; `engine = "kazam"` keeps the home-grown client and server, and `dbGetInfo()` for the driver reports the version of the new `duckdb_client_version()`.
+   The duckdb DBItest context becomes the default one, and the Kazam context passes its engine explicitly and restores the duckdb context after its run; no skip args changed.

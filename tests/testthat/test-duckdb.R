@@ -1,5 +1,12 @@
+test_that("duckdb_client_version() reports the version of the duckdb package", {
+  expect_identical(
+    duckdb_client_version(),
+    as.character(utils::packageVersion("duckdb"))
+  )
+  expect_identical(glue_call(list(engine = "duckdb"), "version"), duckdb_client_version())
+})
+
 test_that("duckdb_client_connect() gives :memory: a private database", {
-  skip_if_not_installed("duckdb")
   con1 <- duckdb_client_connect(":memory:")
   con2 <- duckdb_client_connect(":memory:")
   on.exit({
@@ -14,7 +21,6 @@ test_that("duckdb_client_connect() gives :memory: a private database", {
 })
 
 test_that("duckdb_client_connect() shares a named database, also after all close", {
-  skip_if_not_installed("duckdb")
   con1 <- duckdb_client_connect("test-duckdb-shared")
   DBI::dbExecute(con1$connection, "CREATE TABLE shared (a INTEGER)")
   con2 <- duckdb_client_connect("test-duckdb-shared")
@@ -29,7 +35,6 @@ test_that("duckdb_client_connect() shares a named database, also after all close
 })
 
 test_that("duckdb_client_is_open() and duckdb_client_disconnect() follow the handle", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   expect_true(duckdb_client_is_open(con))
   copy <- unserialize(serialize(con, NULL))
@@ -45,7 +50,6 @@ test_that("duckdb_client_is_open() and duckdb_client_disconnect() follow the han
 })
 
 test_that("duckdb_client_close_databases() shuts the named databases down", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect("test-duckdb-close")
   DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
   duckdb_client_disconnect(con)
@@ -62,7 +66,6 @@ test_that("duckdb_client_close_databases() shuts the named databases down", {
 })
 
 test_that("duckdb_client_server_version() reports the duckdb library's version", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   version <- duckdb_client_server_version(con)
@@ -71,7 +74,6 @@ test_that("duckdb_client_server_version() reports the duckdb library's version",
 })
 
 test_that("duckdb_client_dbname() remembers the name of the database", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect("test-duckdb-dbname")
   on.exit(duckdb_client_disconnect(con))
   expect_identical(duckdb_client_dbname(con), "test-duckdb-dbname")
@@ -81,7 +83,6 @@ test_that("duckdb_client_dbname() remembers the name of the database", {
 })
 
 test_that("duckdb_client_close_databases() also closes hidden names and survives errors", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(".test-duckdb-hidden")
   duckdb_client_disconnect(con)
   # A database whose keeper cannot be closed must not stop the others.
@@ -95,7 +96,6 @@ test_that("duckdb_client_close_databases() also closes hidden names and survives
 })
 
 test_that("duckdb_client_types() lists duckdb's types, including Kazam's", {
-  skip_if_not_installed("duckdb")
   types <- duckdb_client_types()
   expect_type(types, "character")
   expect_true(all(c("HUGEINT", "UUID", "INTERVAL") %in% types))
@@ -106,7 +106,6 @@ test_that("duckdb_client_types() lists duckdb's types, including Kazam's", {
 })
 
 test_that("duckdb_client_prepare() and duckdb_client_execute() describe a query", {
-  skip_if_not_installed("duckdb")
   # BIGINT is told from DOUBLE by duckdb's integer64 values.
   skip_if_not_installed("bit64")
   con <- duckdb_client_connect(":memory:")
@@ -150,7 +149,6 @@ test_that("duckdb_client_prepare() and duckdb_client_execute() describe a query"
 })
 
 test_that("duckdb_client_execute() runs a statement, also again", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
@@ -171,7 +169,6 @@ test_that("duckdb_client_execute() runs a statement, also again", {
 })
 
 test_that("duckdb_client_prepare() counts placeholders and refuses closed connections", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   stmt <- duckdb_client_prepare(con, "SELECT ? AS a, $2 AS b")
   expect_identical(duckdb_client_n_params(stmt), 2L)
@@ -186,7 +183,6 @@ test_that("duckdb_client_prepare() counts placeholders and refuses closed connec
 })
 
 test_that("duckdb_client_execute() describes rows of statements other than SELECT", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER, b VARCHAR)")
@@ -232,7 +228,6 @@ test_that("duckdb_client_column_type() maps duckdb's R classes or refuses", {
 })
 
 test_that("a query with placeholders is prepared with its metadata", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(con, "SELECT CAST($1 AS INTEGER) AS a, 2 AS b")
@@ -243,7 +238,6 @@ test_that("a query with placeholders is prepared with its metadata", {
 })
 
 test_that("duckdb_client_execute() refuses columns without a Kazam type", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   for (sql in c("SELECT [1, 2] AS a", "SELECT {'x': 1} AS a")) {
@@ -254,7 +248,6 @@ test_that("duckdb_client_execute() refuses columns without a Kazam type", {
 })
 
 test_that("duckdb_client_prepare() refuses more than one statement", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   expect_error(
@@ -319,7 +312,6 @@ test_that("duckdb_client_is_multi_statement() scans SQL like duckdb's lexer", {
 })
 
 test_that("BIGINT is reported as DOUBLE without bit64", {
-  skip_if_not_installed("duckdb")
   local_mocked_bindings(duckdb_client_bigint = function() "numeric")
   con <- duckdb_client_connect(":memory:")
   # add = TRUE keeps the clean-up of local_mocked_bindings().
@@ -338,7 +330,6 @@ test_that("duckdb_client_bigint() asks for integer64 only with bit64", {
 })
 
 test_that("duckdb's errors look like the Kazam client's", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   syntax <- tryCatch(duckdb_client_prepare(con, "SELLECT"), error = identity)
@@ -356,7 +347,6 @@ test_that("duckdb's errors look like the Kazam client's", {
 })
 
 test_that("duckdb_client_fetch() returns typed columns in chunks", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("bit64")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
@@ -404,7 +394,6 @@ test_that("duckdb_client_fetch() returns typed columns in chunks", {
 })
 
 test_that("duckdb_client_fetch() completes a result without rows only when fetched", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(con, "SELECT 1 AS a WHERE FALSE")
@@ -417,7 +406,6 @@ test_that("duckdb_client_fetch() completes a result without rows only when fetch
 })
 
 test_that("duckdb_client_has_completed() turns TRUE once a fetch reaches the end", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(con, "SELECT * FROM range(3)")
@@ -438,7 +426,6 @@ test_that("duckdb_client_has_completed() turns TRUE once a fetch reaches the end
 })
 
 test_that("dbHasCompleted() follows fetching on a duckdb result", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(con, "SELECT * FROM range(3)")
@@ -456,7 +443,6 @@ test_that("dbHasCompleted() follows fetching on a duckdb result", {
 })
 
 test_that("duckdb_client_statement_is_open() is FALSE once finalized or disconnected", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(con, "SELECT 1 AS a")
@@ -471,7 +457,6 @@ test_that("duckdb_client_statement_is_open() is FALSE once finalized or disconne
 })
 
 test_that("dbIsValid() on a duckdb result follows clearing and disconnecting", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
@@ -498,7 +483,6 @@ test_that("dbIsValid() on a duckdb result follows clearing and disconnecting", {
 })
 
 test_that("duckdb_client_sql() returns the prepared SQL until finalized", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(con, "SELECT 1 AS a")
@@ -508,7 +492,6 @@ test_that("duckdb_client_sql() returns the prepared SQL until finalized", {
 })
 
 test_that("dbGetStatement() on a duckdb result returns the SQL until cleared", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
@@ -532,7 +515,6 @@ test_that("dbGetStatement() on a duckdb result returns the SQL until cleared", {
 })
 
 test_that("duckdb_client_row_count() counts fetched rows until finalized", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(con, "SELECT * FROM range(3)")
@@ -547,7 +529,6 @@ test_that("duckdb_client_row_count() counts fetched rows until finalized", {
 })
 
 test_that("dbGetRowCount() on a duckdb result counts fetched rows until cleared", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(con, "SELECT * FROM range(3)")
@@ -573,7 +554,8 @@ test_that("dbGetRowCount() on a duckdb result counts fetched rows until cleared"
 })
 
 test_that("dbColumnInfo() on a duckdb result names the classes dbFetch() returns", {
-  skip_if_not_installed("duckdb")
+  # Without bit64, duckdb returns BIGINT as doubles, which look like DOUBLE.
+  skip_if_not_installed("bit64")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb", bigint = "character")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(
@@ -611,7 +593,6 @@ test_that("duckdb_client_column_value() turns factors into strings", {
 })
 
 test_that("duckdb_client_finalize() clears the duckdb result, once", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(con, "SELECT 1 AS a")
@@ -629,7 +610,6 @@ test_that("duckdb_client_finalize() clears the duckdb result, once", {
 })
 
 test_that("dbClearResult() finalizes a duckdb result, once", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
@@ -645,7 +625,6 @@ test_that("dbClearResult() finalizes a duckdb result, once", {
 })
 
 test_that("an open duckdb result is finalized by the next query and by disconnecting", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   res1 <- DBI::dbSendQuery(con, "SELECT 1 AS a")
   stmt1 <- res1@state$statement
@@ -660,7 +639,6 @@ test_that("an open duckdb result is finalized by the next query and by disconnec
 })
 
 test_that("duckdb_client_rows_affected() reports changed rows until finalized", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(con, "CREATE TABLE t AS SELECT * FROM range(3)")
@@ -677,7 +655,6 @@ test_that("duckdb_client_rows_affected() reports changed rows until finalized", 
 })
 
 test_that("dbGetRowsAffected() on a duckdb result reports changed rows until cleared", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
@@ -701,7 +678,6 @@ test_that("dbGetRowsAffected() on a duckdb result reports changed rows until cle
 })
 
 test_that("duckdb_client_bind() binds typed values for the next execution", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   stmt <- duckdb_client_prepare(con, "SELECT ? AS a, ? AS b")
@@ -756,7 +732,6 @@ test_that("duckdb_client_bind() binds typed values for the next execution", {
 })
 
 test_that("duckdb_client_bind() runs statements once per set of values", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
@@ -816,7 +791,6 @@ test_that("duckdb_client_param_value() turns server storage into R classes", {
 })
 
 test_that("dbBind() and params = on a duckdb connection match the Kazam engine", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQuery(con, "SELECT ? AS a, ? AS b")
@@ -882,7 +856,6 @@ test_that("dbBind() and params = on a duckdb connection match the Kazam engine",
 })
 
 test_that("dbBind() on a duckdb connection binds times wherever a TIME is expected", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   hour <- list(as.difftime(3600, units = "secs"))
@@ -937,7 +910,6 @@ test_that("dbBind() on a duckdb connection binds times wherever a TIME is expect
 })
 
 test_that("duckdb_client_tables() lists the tables and views that bare names find", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   expect_identical(duckdb_client_tables(con), character())
@@ -973,7 +945,6 @@ test_that("duckdb_client_tables() lists the tables and views that bare names fin
 })
 
 test_that("duckdb_client_tables() follows the search path", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(con$connection, "CREATE TABLE b (a INTEGER)")
@@ -1001,7 +972,6 @@ test_that("duckdb_client_tables() follows the search path", {
 })
 
 test_that("duckdb_client_tables() folds ASCII case only, in every locale", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   # duckdb treats "\u00c9" and "\u00e9" as two tables, "Ab" and "aB" as one.
@@ -1030,7 +1000,6 @@ test_that("duckdb_client_tables() folds ASCII case only, in every locale", {
 })
 
 test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
-  skip_if_not_installed("duckdb")
   tables <- list()
   for (engine in c("kazam", "duckdb")) {
     con <- DBI::dbConnect(Kazam(), engine = engine)
@@ -1048,7 +1017,6 @@ test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
 })
 
 test_that("duckdb_client_table_exists() finds temporary and own tables", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   expect_false(duckdb_client_table_exists(con, "My Table"))
@@ -1088,7 +1056,6 @@ test_that("duckdb_client_table_exists() finds temporary and own tables", {
 })
 
 test_that("dbExistsTable() on a duckdb connection matches the Kazam engine", {
-  skip_if_not_installed("duckdb")
   # Every connection is closed at the end, also if an expectation fails.
   cons <- list()
   on.exit(
@@ -1117,7 +1084,6 @@ test_that("dbExistsTable() on a duckdb connection matches the Kazam engine", {
 })
 
 test_that("duckdb_client_drop_table() drops the table that the name finds", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(
@@ -1166,7 +1132,6 @@ test_that("duckdb_client_drop_table() drops the table that the name finds", {
 })
 
 test_that("duckdb_client_drop_table() follows the search path", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(con$connection, "CREATE SCHEMA s")
@@ -1182,7 +1147,6 @@ test_that("duckdb_client_drop_table() follows the search path", {
 })
 
 test_that("dbRemoveTable() on a duckdb connection matches the Kazam engine", {
-  skip_if_not_installed("duckdb")
   # Every connection is closed at the end, also if an expectation fails.
   cons <- list()
   on.exit(
@@ -1224,7 +1188,6 @@ test_that("dbRemoveTable() on a duckdb connection matches the Kazam engine", {
 })
 
 test_that("duckdb_client_table_columns() describes the table that the name finds", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(
@@ -1283,7 +1246,6 @@ test_that("duckdb_client_table_columns() describes the table that the name finds
 })
 
 test_that("duckdb_client_table_columns() follows the order of the search path", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(con$connection, "CREATE SCHEMA s")
@@ -1303,7 +1265,6 @@ test_that("duckdb_client_table_columns() follows the order of the search path", 
 })
 
 test_that("duckdb_client_table_columns() ignores the default sort order settings", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(con$connection, "CREATE SCHEMA s")
@@ -1328,7 +1289,6 @@ test_that("duckdb_client_table_columns() ignores the default sort order settings
 })
 
 test_that("duckdb_client_table_columns() folds ASCII case only", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   # duckdb treats "\u00c9" and "\u00e9" as two tables.
@@ -1345,7 +1305,6 @@ test_that("duckdb_client_table_columns() folds ASCII case only", {
 })
 
 test_that("duckdb catalog verbs match schema names regardless of ASCII case only", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(con$connection, "CREATE SCHEMA s")
@@ -1382,7 +1341,6 @@ test_that("duckdb catalog verbs match schema names regardless of ASCII case only
 })
 
 test_that("duckdb_client_table_columns() only describes tables and views", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   # A file name that duckdb would read in a query is not a table,
@@ -1418,7 +1376,6 @@ test_that("duckdb_client_table_columns() only describes tables and views", {
 })
 
 test_that("dbListFields() on a duckdb connection matches the Kazam engine", {
-  skip_if_not_installed("duckdb")
   # Every connection is closed at the end, also if an expectation fails.
   cons <- list()
   on.exit(
@@ -1458,7 +1415,6 @@ test_that("dbListFields() on a duckdb connection matches the Kazam engine", {
 })
 
 test_that("dbListObjects() on a duckdb connection matches the Kazam engine", {
-  skip_if_not_installed("duckdb")
   # Every connection is closed at the end, also if an expectation fails.
   cons <- list()
   on.exit(
@@ -1501,7 +1457,6 @@ test_that("dbListObjects() on a duckdb connection matches the Kazam engine", {
 })
 
 test_that("dbListObjects() on a duckdb connection lists what dbListTables() lists", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   DBI::dbExecute(con, "CREATE TABLE a (x INTEGER)")
@@ -1520,7 +1475,6 @@ test_that("dbListObjects() on a duckdb connection lists what dbListTables() list
 })
 
 test_that("duckdb_client_begin() starts a transaction and refuses a nested one", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   expect_false(duckdb_client_in_transaction(con))
@@ -1539,7 +1493,6 @@ test_that("duckdb_client_begin() starts a transaction and refuses a nested one",
 })
 
 test_that("dbBegin() works the same for both engines", {
-  skip_if_not_installed("duckdb")
   dbname <- "kazam-test-dbBegin-engines"
   cons <- list()
   on.exit(
@@ -1576,7 +1529,6 @@ test_that("dbBegin() works the same for both engines", {
 })
 
 test_that("duckdb_client_commit() ends the transaction and needs one", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   # Without a transaction, the error is the Kazam server's, not duckdb's.
@@ -1604,7 +1556,6 @@ test_that("duckdb_client_commit() ends the transaction and needs one", {
 })
 
 test_that("dbCommit() works the same for both engines", {
-  skip_if_not_installed("duckdb")
   dbname <- "kazam-test-dbCommit-engines"
   cons <- list()
   on.exit(
@@ -1648,7 +1599,6 @@ test_that("dbCommit() works the same for both engines", {
 })
 
 test_that("dbCommit() refuses a transaction aborted by an error on duckdb", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   DBI::dbWriteTable(con, "t", data.frame(a = 1L))
@@ -1666,7 +1616,6 @@ test_that("dbCommit() refuses a transaction aborted by an error on duckdb", {
 })
 
 test_that("duckdb_client_rollback() discards the transaction and needs one", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
@@ -1699,7 +1648,6 @@ test_that("duckdb_client_rollback() discards the transaction and needs one", {
 })
 
 test_that("duckdb_client_rollback() passes on errors other than an aborted transaction", {
-  skip_if_not_installed("duckdb")
   con <- duckdb_client_connect(":memory:")
   on.exit(duckdb_client_disconnect(con))
   duckdb_client_begin(con)
@@ -1715,7 +1663,6 @@ test_that("duckdb_client_rollback() passes on errors other than an aborted trans
 })
 
 test_that("dbRollback() works the same for both engines", {
-  skip_if_not_installed("duckdb")
   dbname <- "kazam-test-dbRollback-engines"
   cons <- list()
   on.exit(
@@ -1758,7 +1705,6 @@ test_that("dbRollback() works the same for both engines", {
 })
 
 test_that("dbWithTransaction() rolls back on duckdb, also an aborted transaction", {
-  skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
   DBI::dbWriteTable(con, "t", data.frame(a = 1L))
@@ -1785,7 +1731,6 @@ test_that("dbWithTransaction() rolls back on duckdb, also an aborted transaction
 })
 
 test_that("dbFetchArrow() gives the same Arrow schema and values for both engines", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   sql <- paste(
     "SELECT 1 AS i, 1.5 AS d, 'x' AS s, TRUE AS b,",
@@ -1833,7 +1778,6 @@ test_that("dbFetchArrow() gives the same Arrow schema and values for both engine
 })
 
 test_that("dbFetchArrow() keeps duckdb's 64-bit integers exact", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   skip_if_not_installed("bit64")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
@@ -1858,7 +1802,6 @@ test_that("dbFetchArrow() keeps duckdb's 64-bit integers exact", {
 })
 
 test_that("dbFetchArrow() on duckdb returns the Arrow schema for zero rows", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))
@@ -1878,7 +1821,6 @@ test_that("dbFetchArrow() on duckdb returns the Arrow schema for zero rows", {
 })
 
 test_that("dbFetchArrowChunk() cuts the same chunks for both engines", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   cons <- list()
   on.exit(
@@ -1943,7 +1885,6 @@ test_that("dbFetchArrowChunk() cuts the same chunks for both engines", {
 })
 
 test_that("dbFetchArrow() of a statement returns no columns for both engines", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   for (engine in c("kazam", "duckdb")) {
     con <- DBI::dbConnect(Kazam(), engine = engine)
@@ -1965,7 +1906,6 @@ test_that("dbFetchArrow() of a statement returns no columns for both engines", {
 })
 
 test_that("dbBindArrow() binds the same values for both engines", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   skip_if_not_installed("blob")
   values <- data.frame(
@@ -2009,7 +1949,6 @@ test_that("dbBindArrow() binds the same values for both engines", {
 })
 
 test_that("dbBindArrow() and dbBind() keep 64-bit integers exact on duckdb", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   skip_if_not_installed("bit64")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
@@ -2046,7 +1985,6 @@ test_that("dbBindArrow() and dbBind() keep 64-bit integers exact on duckdb", {
 })
 
 test_that("dbBindArrow() binds a time as text on duckdb, as dbBind() does", {
-  skip_if_not_installed("duckdb")
   skip_if_not_installed("nanoarrow")
   con <- DBI::dbConnect(Kazam(), engine = "duckdb")
   on.exit(DBI::dbDisconnect(con))

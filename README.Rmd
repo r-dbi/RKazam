@@ -13,40 +13,57 @@ output: cynkratemplate::readme_document
 [![Codecov test coverage](https://codecov.io/gh/r-dbi/RKazam/graph/badge.svg)](https://app.codecov.io/gh/r-dbi/RKazam/tree/main)
 <!-- badges: end -->
 
-RKazam is an DBI-compliant interface to the hypothetical Kazam database.
-It is intended to be used as boilerplate for new DBI backends.
+RKazam is a DBI-compliant interface to the Kazam database.
+It is intended to be used as boilerplate and as a worked example for new DBI backends.
+
+A connection runs its queries through one of two engines, behind the same DBI methods:
+
+```r
+library(DBI)
+con <- dbConnect(RKazam::Kazam())                   # duckdb, the default
+con <- dbConnect(RKazam::Kazam(), engine = "kazam") # the home-grown client and server
+```
+
+- `"duckdb"`, the default, wraps the [duckdb](https://r.duckdb.org) package behind a small client API (`R/duckdb.R`),
+  as a real backend wraps the client library of its database.
+- `"kazam"` is a home-grown client and server written in plain R (`R/kazam-client.R` and `R/kazam-server.R`).
+  It supports only what DBItest needs and is kept as teaching material:
+  it shows what a database does behind its client library.
+
+The article [Implementing a DBI back end step by step](https://rkazam.r-dbi.org/articles/implementing.html)
+explains the layers and walks through the history of the package, one method per pull request.
 
 ## Goals and non-goals
 
 RKazam aims to:
 
-- Give a new DBI backend a complete skeleton.
-  One file per method under `R/`, with the S4 classes, the `setMethod()` calls and the `NAMESPACE` re-exports already in place.
+- Give a new DBI backend a complete, working skeleton.
+  One file per method under `R/`, each a thin method that calls a glue layer (`R/glue.R`),
+  which in turn calls the client API of the engine.
+  A new backend replaces the client underneath and keeps the rest.
 - Be copied rather than depended on.
   The repository is a GitHub template and the package is CC0-licensed,
   so a new driver can start from it without attribution or licence obligations.
-- Run the full `DBItest` suite from the first commit.
-  `tests/testthat/` builds a `DBItest::make_context()` and calls `DBItest::test_all()`,
-  so the specification passes its verdict on every method as it is filled in.
-- Mark the work that is left.
-  Unimplemented methods call `testthat::skip()` with their own name,
-  and `TODO` and `FIXME` comments sit where a real backend has to do something.
+- Pass the full `DBItest` suite with both engines.
+  `tests/testthat/` builds one `DBItest::make_context()` per engine and calls `DBItest::test_all()` for each,
+  and every remaining entry in `default_skip` says why.
+- Show how a backend is built, step by step.
+  The vignette links each step to its pull request.
 - Track DBI itself.
   `DESCRIPTION` requires DBI (>= 1.2.0) and takes the development version from `Remotes:`,
-  and the Arrow classes and generics are stubbed alongside the older ones.
+  and the Arrow methods are implemented alongside the older ones.
 
 It is explicitly not trying to:
 
-- Talk to a database.
-  Kazam is hypothetical, `KazamConnection` has no slots, and `dbConnect()` returns an object that holds nothing.
-- Be a package you install and use.
-  Its methods call `testthat::skip()` instead of running a query, so it does no useful work until it has been copied and filled in.
+- Be a database.
+  The Kazam engine supports only the SQL that DBItest needs and stores 64-bit integers as doubles;
+  for real work, use duckdb directly.
 - Reimplement what DBI already provides.
   Where a working default exists, as for `dbQuoteIdentifier()`, `dbQuoteString()` and `dbGetInfo()` on a result,
-  the stub calls that default and is marked optional.
-- Show how to bind to a native database library.
-  The comment in `dbFetch()` points at r-dbi/RPostgres and r-dbi/odbc for the classes that grow a result of unknown length,
-  rather than reproducing them here.
+  the method calls that default.
+- Expose all of duckdb.
+  The duckdb engine offers what the Kazam engine offers, through the same client API:
+  for example, it exposes no schemas.
 
 ## Installation
 

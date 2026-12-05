@@ -265,6 +265,39 @@ test_that("kazam_client_bind() sends integer64 values as the server's doubles", 
   kazam_client_finalize(stmt)
 })
 
+test_that("kazam_client_bind() warns only beyond 2^53, after the server accepted the values", {
+  skip_if_not_installed("bit64")
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  stmt <- kazam_client_prepare(con, "SELECT ? AS a")
+  exact <- bit64::as.integer64(c("9007199254740992", "-9007199254740992"))
+  expect_no_warning(
+    kazam_client_bind(stmt, list(list(type = "BIGINT", value = exact)))
+  )
+  kazam_client_execute(stmt)
+  expect_identical(kazam_client_fetch(stmt, -1)$columns, list(c(2^53, -2^53)))
+
+  beyond <- bit64::as.integer64(c("9007199254740993", "9007199254740995"))
+  expect_warning(
+    kazam_client_bind(stmt, list(list(type = "BIGINT", value = beyond))),
+    "beyond 2\\^53"
+  )
+
+  # A bind that the server refuses does not warn.
+  expect_error(
+    expect_no_warning(
+      kazam_client_bind(
+        stmt,
+        list(
+          list(type = "BIGINT", value = beyond),
+          list(type = "BIGINT", value = beyond)
+        )
+      )
+    )
+  )
+  kazam_client_finalize(stmt)
+})
+
 test_that("kazam_client_tables() lists the tables of the connection", {
   con <- kazam_client_connect(":memory:")
   on.exit(kazam_client_disconnect(con))
