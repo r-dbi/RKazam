@@ -1515,3 +1515,59 @@ test_that("dbListObjects() on a duckdb connection lists what dbListTables() list
   expect_identical(DBI::dbListTables(con), sort(c("a", "v")))
   expect_false(any(objects$is_prefix))
 })
+
+test_that("duckdb_client_begin() starts a transaction and refuses a nested one", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  expect_false(duckdb_client_in_transaction(con))
+  expect_identical(duckdb_client_begin(con), con)
+  expect_true(duckdb_client_in_transaction(con))
+  DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
+  # A nested BEGIN is refused without aborting the active transaction,
+  # whose changes can still be committed.
+  expect_error(duckdb_client_begin(con), "A transaction is already active.")
+  DBI::dbExecute(con$connection, "INSERT INTO t VALUES (1)")
+  DBI::dbExecute(con$connection, "COMMIT")
+  expect_false(duckdb_client_in_transaction(con))
+  expect_identical(DBI::dbGetQuery(con$connection, "SELECT a FROM t")$a, 1L)
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_begin(con), "The connection is closed.")
+})
+
+test_that("dbBegin() works the same for both engines", {
+  skip_if_not_installed("duckdb")
+  dbname <- "kazam-test-dbBegin-engines"
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    }
+  )
+  seen <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), dbname = dbname, engine = engine)
+    other <- DBI::dbConnect(Kazam(), dbname = dbname, engine = engine)
+    cons <- c(cons, con, other)
+    DBI::dbWriteTable(other, "b", data.frame(a = 0L))
+    begun <- withVisible(DBI::dbBegin(con))
+    expect_identical(begun, list(value = TRUE, visible = FALSE))
+    DBI::dbWriteTable(con, "My Table", data.frame(a = 1L))
+    expect_error(DBI::dbBegin(con), "A transaction is already active.")
+    # The nested dbBegin() left the transaction intact.
+    DBI::dbAppendTable(con, "b", data.frame(a = 1L))
+    expect_identical(DBI::dbListTables(con), sort(c("b", "My Table")))
+    expect_identical(DBI::dbListTables(other), "b")
+    # Closing the connection discards the transaction.
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbBegin(con), "closed")
+    seen[[engine]] <- list(
+      tables = DBI::dbListTables(other),
+      b = DBI::dbReadTable(other, "b")
+    )
+    DBI::dbRemoveTable(other, "b")
+    DBI::dbDisconnect(other)
+  }
+  expect_identical(seen$kazam, list(tables = "b", b = data.frame(a = 0L)))
+  expect_identical(seen$duckdb, seen$kazam)
+})

@@ -865,3 +865,40 @@ duckdb_client_finalize <- function(stmt) {
   stmt$result <- NULL
   invisible(stmt)
 }
+
+# Transactions -----------------------------------------------------------------
+
+# Like kazam_client_begin(), starts a transaction with the SQL statement BEGIN,
+# and duckdb, the "server", keeps track of it, so the client remembers nothing.
+# A second BEGIN is an error in duckdb as in the Kazam server,
+# but duckdb also aborts the transaction that is already active:
+# its changes are lost, even at COMMIT.
+# The Kazam server refuses the second BEGIN and leaves the first one alone,
+# so the client asks duckdb first and refuses a nested BEGIN itself,
+# with the Kazam server's message.
+# A BEGIN sent as plain SQL, for example through dbExecute(), reaches duckdb
+# unchecked and behaves as duckdb does.
+duckdb_client_begin <- function(con) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  if (duckdb_client_in_transaction(con)) {
+    stop("A transaction is already active.", call. = FALSE)
+  }
+  duckdb_client_rethrow(DBI::dbExecute(con$connection, "BEGIN TRANSACTION"))
+  invisible(con)
+}
+
+# Whether a transaction started with BEGIN is active on the connection.
+# duckdb has no function that tells, but it reports the id of the current
+# transaction: outside BEGIN, each statement runs in a transaction of its own,
+# so two statements in a row see different ids, inside BEGIN the same one.
+# A transaction that an error has aborted refuses both statements;
+# that error reaches the caller, which is right for BEGIN:
+# the transaction is still active until it is rolled back.
+duckdb_client_in_transaction <- function(con) {
+  sql <- "SELECT txid_current() AS id"
+  first <- duckdb_client_rethrow(DBI::dbGetQuery(con$connection, sql))
+  second <- duckdb_client_rethrow(DBI::dbGetQuery(con$connection, sql))
+  identical(first$id, second$id)
+}

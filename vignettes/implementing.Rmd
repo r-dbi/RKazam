@@ -101,6 +101,9 @@ so a table `X` that the transaction created replaces a table `x` that another se
 With all three in place, DBI's default `dbWithTransaction()` works without a method of its own.
 An open transaction keeps the shared tables as of `BEGIN` alive in memory, even after other sessions have replaced them.
 Closing the session drops an open transaction.
+duckdb also tracks transactions itself, so the glue keeps no state for either engine.
+A nested `BEGIN` in duckdb, however, also aborts the active transaction,
+so `duckdb_client_begin()` asks duckdb first and refuses a nested `BEGIN` with the Kazam server's message.
 
 
 ## The test loop
@@ -244,6 +247,9 @@ A test that skips between sending a query and clearing its result leaves that re
 the next test's query closes it with a warning.
 Until `dbClearResult()` was converted, this happened after most queries;
 since then, only the few tests that skip at a result method converted later leak, and they get TODO entries in the duckdb context's `default_skip`.
+Open transactions leak the same way:
+a test that begins a transaction on the shared connection and skips at `dbCommit()` or `dbRollback()` leaves it open for all later tests,
+so such tests get TODO entries too until both are converted.
 
 ## Steps
 
@@ -467,3 +473,6 @@ since then, only the few tests that skip at a result method converted later leak
 56. [#195](https://github.com/r-dbi/RKazam/pull/195):
    convert `dbListObjects()`: `glue_list_objects()` gets the table names through `glue_call()` and the client verb `tables`, so a duckdb connection reuses `duckdb_client_tables()` and its objects always agree with `dbListTables()`.
    The glue does not expose duckdb's schemas, so, as for Kazam, no object is a prefix and a prefix gives an empty result; no skip args changed.
+57. [#196](https://github.com/r-dbi/RKazam/pull/196):
+   convert `dbBegin()`: `glue_begin()` calls the client verb `begin` through `glue_call()`, and the new `duckdb_client_begin()` sends `BEGIN TRANSACTION`, refusing a nested one with the Kazam server's message after asking `duckdb_client_in_transaction()`, because a nested `BEGIN` would abort duckdb's active transaction.
+   Added TODO skip args for the transaction tests that would skip at `dbCommit()` or `dbRollback()` with a transaction open on the shared connection, `begin_write_commit` among them.
