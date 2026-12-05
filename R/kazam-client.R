@@ -135,6 +135,19 @@ kazam_client_table_exists <- function(con, name) {
   )$exists
 }
 
+# Like PRAGMA table_info() in SQLite, describes the columns of a table
+# without reading its rows: list(names, types), in the table's order,
+# with the names as the server stores them.
+# The server resolves the table name as statements do,
+# and replies with an error if there is no such table.
+kazam_client_table_columns <- function(con, name) {
+  reply <- kazam_client_request(
+    con$session,
+    list(op = "table_columns", name = name)
+  )
+  list(names = reply$names, types = reply$types)
+}
+
 # Statements -------------------------------------------------------------------
 
 # Like PQprepare() in libpq or sqlite3_prepare_v2() in SQLite,

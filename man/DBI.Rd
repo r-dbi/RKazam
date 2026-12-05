@@ -14,8 +14,9 @@
 %   R/dbGetStatement_ResultArrow.R, R/dbHasCompleted_Result.R,
 %   R/dbHasCompleted_ResultArrow.R, R/dbIsValid_Connection.R,
 %   R/dbIsValid_Driver.R, R/dbIsValid_Result.R, R/dbIsValid_ResultArrow.R,
-%   R/dbListFields_Connection_character.R, R/dbListObjects_Connection.R,
-%   R/dbListTables_Connection.R, R/dbQuoteIdentifier_Connection_character.R,
+%   R/dbListFields_Connection_Id.R, R/dbListFields_Connection_character.R,
+%   R/dbListObjects_Connection.R, R/dbListTables_Connection.R,
+%   R/dbQuoteIdentifier_Connection_character.R,
 %   R/dbQuoteString_Connection_character.R, R/dbQuote_Connection_SQL.R,
 %   R/dbRemoveTable_Connection_character.R, R/dbRollback_Connection.R,
 %   R/dbSendQueryArrow_Connection.R, R/dbSendQuery_Connection_character.R,
@@ -95,6 +96,8 @@
 \alias{dbIsValid,KazamResult-method}
 \alias{dbIsValid_KazamResultArrow}
 \alias{dbIsValid,KazamResultArrow-method}
+\alias{dbListFields_KazamConnection_Id}
+\alias{dbListFields,KazamConnection,Id-method}
 \alias{dbListFields_KazamConnection_character}
 \alias{dbListFields,KazamConnection,character-method}
 \alias{dbListObjects_KazamConnection}
@@ -201,6 +204,8 @@
 \S4method{dbIsValid}{KazamResult}(dbObj, ...)
 
 \S4method{dbIsValid}{KazamResultArrow}(dbObj, ...)
+
+\S4method{dbListFields}{KazamConnection,Id}(conn, name, ...)
 
 \S4method{dbListFields}{KazamConnection,character}(conn, name, ...)
 

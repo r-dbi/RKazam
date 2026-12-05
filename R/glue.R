@@ -120,10 +120,19 @@ glue_exists_table <- function(conn, name) {
   kazam_client_table_exists(glue_client(conn), glue_table_name(conn, name))
 }
 
+# The names of the columns of a table, in order, as the table stores them.
+# The table name takes the same forms as in glue_exists_table();
+# a table that the connection does not see is an error from the server.
+glue_list_fields <- function(conn, name) {
+  client <- glue_client(conn)
+  kazam_client_table_columns(client, glue_table_name(conn, name))$names
+}
+
 # The plain name of a table, from a string, quoted SQL, or an Id.
 # Quoting first validates the name (no NA, a single name)
 # and gives all three forms the same shape, which unquoting then undoes.
-# Kazam has no schemas, so an Id may only have a table component.
+# Kazam has no schemas, so an Id may only have a table component,
+# and that component must not be empty.
 glue_table_name <- function(conn, name) {
   quoted <- dbQuoteIdentifier(conn, name)
   if (length(quoted) != 1L) {
@@ -131,6 +140,10 @@ glue_table_name <- function(conn, name) {
   }
   id <- dbUnquoteIdentifier(conn, quoted)[[1]]
   components <- id@name
+  # Unquoting "" yields no components at all, not an empty table name.
+  if (length(components) == 0L || !all(nzchar(components))) {
+    stop("A table name must not be empty.", call. = FALSE)
+  }
   if (length(components) != 1L) {
     stop("Kazam does not support schemas in table names.", call. = FALSE)
   }

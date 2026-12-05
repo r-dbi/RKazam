@@ -492,6 +492,7 @@ test_that("dbExistsTable() accepts plain, quoted, and Id names", {
   expect_true(dbExistsTable(con, Id(table = "My Table")))
   expect_error(dbExistsTable(con, Id(schema = "s", table = "My Table")), "schemas")
   expect_error(dbExistsTable(con, c("a", "b")), "single")
+  expect_error(dbExistsTable(con, ""), "must not be empty")
   dbDisconnect(con)
   on.exit()
   expect_error(dbExistsTable(con, "My Table"), "closed")
@@ -503,4 +504,22 @@ test_that("dbWriteTable(append = TRUE) creates a missing table", {
   dbWriteTable(con, "t", data.frame(a = 1:2), append = TRUE)
   dbWriteTable(con, "t", data.frame(a = 3L), append = TRUE)
   expect_identical(dbReadTable(con, "t"), data.frame(a = 1:3))
+})
+
+test_that("dbListFields() lists columns in order for all name forms", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE \"My Table\" (b INTEGER, \"A b\" VARCHAR)")
+  expect_identical(dbListFields(con, "My Table"), c("b", "A b"))
+  expect_identical(
+    dbListFields(con, dbQuoteIdentifier(con, "My Table")),
+    c("b", "A b")
+  )
+  expect_identical(dbListFields(con, Id(table = "My Table")), c("b", "A b"))
+  expect_error(dbListFields(con, "missing"), "Table not found")
+  expect_error(dbListFields(con, c("a", "b")), "single")
+  expect_error(dbListFields(con, ""), "must not be empty")
+  dbDisconnect(con)
+  on.exit()
+  expect_error(dbListFields(con, "My Table"), "closed")
 })
