@@ -1804,6 +1804,24 @@ kazam_server_find_table <- function(session, name) {
   get(location$name, envir = location$home, inherits = FALSE)
 }
 
+# The names of the tables that a session sees, as stored:
+# its temporary tables, then the tables of the database.
+# Names are case-insensitive, so a temporary table hides
+# a database table whose name differs only in case;
+# the hidden table cannot be reached and is not listed.
+# Like the catalog queries of a real server
+# (sqlite_master in SQLite, information_schema in duckdb),
+# this reads the catalog, not the tables themselves.
+kazam_server_tables <- function(session) {
+  session <- kazam_server_session(session)
+  names <- character()
+  for (tables in kazam_server_table_scopes(session)) {
+    keys <- ls(tables, all.names = TRUE)
+    names <- c(names, keys[!(tolower(keys) %in% tolower(names))])
+  }
+  list(ok = TRUE, tables = names)
+}
+
 # Stores a table, replacing any previous version.
 # Stored tables carry no qualifiers: a query sets its own when it reads them.
 kazam_server_store_table <- function(home, name, rel) {
@@ -2316,6 +2334,7 @@ kazam_server_request <- function(session, request) {
       execute = kazam_server_execute(session, request$statement),
       fetch = kazam_server_fetch(session, request$statement, request$n),
       finalize = kazam_server_finalize(session, request$statement),
+      tables = kazam_server_tables(session),
       list(ok = FALSE, message = paste0("Unknown request: ", request$op))
     ),
     kazam_server_error = function(e) {

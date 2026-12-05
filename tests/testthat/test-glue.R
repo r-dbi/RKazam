@@ -469,3 +469,15 @@ test_that("logical values compare with numbers as 0 and 1", {
     data.frame(a = TRUE, b = TRUE, c = TRUE)
   )
 })
+
+test_that("dbListTables() lists tables, also temporary ones", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  expect_identical(dbListTables(con), character())
+  dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+  dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  expect_setequal(dbListTables(con), c("My Table", "t"))
+  dbDisconnect(con)
+  on.exit()
+  expect_error(dbListTables(con), "closed")
+})

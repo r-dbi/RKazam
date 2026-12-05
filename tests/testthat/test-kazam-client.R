@@ -246,3 +246,15 @@ test_that("bound values are used by the next execution, which starts over", {
   expect_error(kazam_client_bind(stmt, list()), "finalized")
   expect_error(kazam_client_execute(stmt), "finalized")
 })
+
+test_that("kazam_client_tables() lists the tables of the connection", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  expect_identical(kazam_client_tables(con), character())
+  stmt <- kazam_client_prepare(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  kazam_client_execute(stmt)
+  kazam_client_finalize(stmt)
+  expect_identical(kazam_client_tables(con), "t")
+  kazam_client_disconnect(con)
+  expect_error(kazam_client_tables(con), "not open")
+})

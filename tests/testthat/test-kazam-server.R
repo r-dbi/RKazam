@@ -1040,3 +1040,36 @@ test_that("the results of a batch are stacked with common column types", {
   reply <- request(op = "fetch", statement = statement, n = -1)
   expect_identical(reply$columns, list(c(NA, 1L)))
 })
+
+test_that("server op tables lists temporary and shared tables as stored", {
+  a <- kazam_test_session("kazam-test-tables")
+  b <- kazam_test_session("kazam-test-tables")
+  on.exit({
+    kazam_test_run(a, "DROP TABLE IF EXISTS \"Shared\"")
+    kazam_server_request(a, list(op = "close_session"))
+    kazam_server_request(b, list(op = "close_session"))
+  })
+  tables <- function(session) {
+    kazam_server_request(session, list(op = "tables"))$tables
+  }
+  expect_identical(tables(a), character())
+
+  kazam_test_run(a, "CREATE TABLE \"Shared\" (a INTEGER)")
+  kazam_test_run(a, "CREATE TEMPORARY TABLE temp (a INTEGER)")
+  kazam_test_run(a, "CREATE TEMPORARY TABLE \"Shared\" (a INTEGER)")
+  # A temporary table hiding a shared one of the same name is listed once,
+  # and other sessions see only the shared tables.
+  expect_setequal(tables(a), c("Shared", "temp"))
+  expect_identical(tables(b), "Shared")
+
+  # Names are case-insensitive: a temporary table also hides a shared one
+  # whose name differs only in case, and only the reachable one is listed.
+  kazam_test_run(a, "DROP TABLE \"Shared\"")
+  kazam_test_run(a, "CREATE TEMPORARY TABLE \"shared\" (a INTEGER)")
+  expect_setequal(tables(a), c("shared", "temp"))
+  expect_identical(tables(b), "Shared")
+
+  reply <- kazam_server_request("session-0", list(op = "tables"))
+  expect_false(reply$ok)
+  expect_match(reply$message, "not open")
+})
