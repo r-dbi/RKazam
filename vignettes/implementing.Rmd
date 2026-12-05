@@ -436,3 +436,6 @@ since then, only the few tests that skip at a result method converted later leak
 46. [#185](https://github.com/r-dbi/RKazam/pull/185):
    convert `dbIsValid()` for data frame and Arrow results: `glue_result_is_valid()` asks the engine's client through `glue_call()`, and the new `duckdb_client_statement_is_open()` reports whether the statement is neither finalized nor orphaned by a closed connection, like the Kazam client.
    Removed the TODO skip args for the three `*_only_one_result_set` tests.
+47. [#186](https://github.com/r-dbi/RKazam/pull/186):
+   convert `dbGetStatement()` for data frame and Arrow results: `glue_get_statement()` asks the engine's client through `glue_call()`, and the new `duckdb_client_sql()` returns the SQL text the statement handle remembers, like the Kazam client.
+   No skip args changed.

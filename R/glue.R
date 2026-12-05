@@ -653,12 +653,11 @@ glue_rows_affected <- function(res) {
 # The statement of a result is the SQL text its client statement handle was prepared from.
 # A cleared result has no handle any more, so this fails, as the DBI spec asks.
 glue_get_statement <- function(res) {
-  glue_skip_if_duckdb(res@connection@state, "dbGetStatement()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
   }
-  kazam_client_sql(stmt)
+  glue_call(res@connection@state, "sql", stmt)
 }
 
 # The information dbGetInfo() returns for a result, Arrow or not:
