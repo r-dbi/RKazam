@@ -11,7 +11,7 @@ dbSendQueryArrow_KazamConnection <- function(conn, statement, ..., params = NULL
 
   # TODO: Implement, remove skip() call
   testthat::skip("Not yet implemented: dbSendQueryArrow()")
-  KazamResult(connection = conn, statement = statement)
+  KazamResultArrow(connection = conn, statement = statement)
 }
 #' @rdname DBI
 #' @export
