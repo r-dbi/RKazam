@@ -141,6 +141,9 @@ kazam_client_prepare <- function(con, sql) {
   stmt$completed <- FALSE
   # Rows the server has sent so far, counted by the client as they arrive.
   stmt$row_count <- 0L
+  # Rows that executing changed, as the server reports them;
+  # unknown until the statement has been executed.
+  stmt$rows_affected <- NA_integer_
   class(stmt) <- "kazam_statement"
   stmt
 }
@@ -152,14 +155,19 @@ kazam_client_n_params <- function(stmt) {
 
 # Like PQexecPrepared() in libpq or the first sqlite3_step() in SQLite,
 # executing runs the statement on the server.
-# The server keeps the rows and sends only a description of the columns,
-# their names and types; the rows are fetched later, in chunks.
+# For a query, the server keeps the rows and sends only a description
+# of the columns, their names and types; the rows are fetched later, in chunks.
+# Any other statement, such as INSERT, has no columns and no rows:
+# the server reports it as complete right away,
+# together with the number of rows it affected, like PQcmdTuples() in libpq.
 kazam_client_execute <- function(stmt) {
   reply <- kazam_client_request(
     stmt$connection$session,
     list(op = "execute", statement = stmt$id)
   )
   stmt$columns <- reply$columns
+  stmt$completed <- reply$completed
+  stmt$rows_affected <- reply$rows_affected
   invisible(stmt)
 }
 

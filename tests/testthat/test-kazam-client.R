@@ -191,3 +191,20 @@ test_that("a statement handle counts the rows fetched so far", {
   kazam_client_finalize(stmt)
   expect_error(kazam_client_row_count(stmt), "finalized")
 })
+
+test_that("an executed statement is complete and reports the rows it affected", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  stmt <- kazam_client_prepare(con, "CREATE TABLE t AS SELECT 1 AS a")
+  expect_identical(stmt$rows_affected, NA_integer_)
+  expect_false(kazam_client_has_completed(stmt))
+  kazam_client_execute(stmt)
+  expect_true(kazam_client_has_completed(stmt))
+  expect_identical(stmt$rows_affected, 1L)
+  expect_identical(
+    kazam_client_columns(stmt),
+    list(names = character(), types = character())
+  )
+  expect_identical(kazam_client_row_count(stmt), 0L)
+  kazam_client_finalize(stmt)
+})

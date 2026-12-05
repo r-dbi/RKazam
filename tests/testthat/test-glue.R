@@ -330,3 +330,43 @@ test_that("glue_row_count() counts fetched rows until the result is cleared", {
   dbClearResult(res)
   expect_error(glue_row_count(res), "cleared")
 })
+
+test_that("a statement's result has no rows, and fetching from it warns", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  res <- dbSendStatement(con, "CREATE TABLE t (a INTEGER)")
+  expect_true(dbHasCompleted(res))
+  expect_identical(dbGetRowCount(res), 0L)
+  expect_identical(nrow(dbColumnInfo(res)), 0L)
+  expect_warning(rows <- dbFetch(res), "statement")
+  expect_identical(rows, data.frame())
+  dbClearResult(res)
+
+  expect_error(
+    dbSendStatement(con, "CREATE TABLE t (a INTEGER)"),
+    "already exists"
+  )
+  expect_error(dbSendStatement(con, NA_character_), "single string")
+})
+
+test_that("tables created by statements are read back with their types", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  run <- function(sql) dbClearResult(dbSendStatement(con, sql))
+  run("CREATE TABLE t (a DOUBLE, b VARCHAR, d DATE, l BOOLEAN, i INTEGER)")
+  run(
+    "INSERT INTO t VALUES (1.5, 'x', '2020-01-01', TRUE, 1), (NULL, NULL, NULL, NULL, 2)"
+  )
+  expect_identical(
+    dbGetQuery(con, "SELECT * FROM t"),
+    data.frame(
+      a = c(1.5, NA),
+      b = c("x", NA),
+      d = as.Date(c("2020-01-01", NA)),
+      l = c(TRUE, NA),
+      i = 1:2
+    )
+  )
+  run("DROP TABLE t")
+  expect_error(dbGetQuery(con, "SELECT * FROM t"), "Table not found")
+})
