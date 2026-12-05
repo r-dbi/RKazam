@@ -38,6 +38,21 @@ test_that("a connection maps R types like the driver", {
   )
 })
 
+test_that("a duckdb connection maps R types with duckdb's catalog", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  expect_identical(DBI::dbDataType(con, 1L), "INTEGER")
+  expect_identical(
+    DBI::dbDataType(con, data.frame(a = 1L, b = "x")),
+    DBI::dbDataType(Kazam(), data.frame(a = 1L, b = "x"))
+  )
+  # The types belong to the engine, not to the open connection.
+  DBI::dbDisconnect(con)
+  expect_identical(DBI::dbDataType(con, Sys.Date()), "DATE")
+  # A type that the engine does not know is a bug in the mapping.
+  expect_error(glue_data_type(1L, types = "DOUBLE"))
+})
+
 test_that("each new connection object gets its own state", {
   expect_false(identical(new("KazamConnection")@state, new("KazamConnection")@state))
 

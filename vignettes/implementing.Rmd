@@ -414,3 +414,6 @@ because DBItest disconnects its shared connection outside of any test, where a s
 40. [#179](https://github.com/r-dbi/RKazam/pull/179):
    convert `dbGetInfo()` for connections: `glue_connection_info()` asks the engine's client through `glue_call()`, and the new `duckdb_client_server_version()` reports the version of the duckdb library.
    Both clients gain a `*_client_dbname()` verb, so the glue no longer reads a field of the client handle; no skip args changed.
+41. [#180](https://github.com/r-dbi/RKazam/pull/180):
+   convert `dbDataType()` for connections: `glue_connection_data_type()` checks the names of the engine-agnostic mapping in `glue_data_type()` against the engine's catalog, asked through `glue_call()`.
+   The new `duckdb_client_types()` reads that catalog from duckdb's `duckdb_types()`, once per process and without a connection, like `kazam_client_types()`; no skip args changed.

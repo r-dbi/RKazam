@@ -111,3 +111,24 @@ duckdb_client_server_version <- function(con) {
 duckdb_client_dbname <- function(con) {
   con$dbname
 }
+
+# Types ------------------------------------------------------------------------
+
+# What the duckdb client remembers for the whole process.
+duckdb_client_cache <- new.env(parent = emptyenv())
+
+# Like kazam_client_types(), the names of the SQL data types
+# that the database understands, from duckdb's catalog of types.
+# Asking needs no connection, as for the Kazam client:
+# a private instance answers, once per process, because
+# the types are those of the duckdb library and do not change.
+# duckdb lists the names in lower case, the Kazam client in upper case.
+duckdb_client_types <- function() {
+  if (is.null(duckdb_client_cache$types)) {
+    con <- DBI::dbConnect(duckdb_client_driver())
+    on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+    sql <- "SELECT DISTINCT type_name FROM duckdb_types() ORDER BY type_name"
+    duckdb_client_cache$types <- toupper(DBI::dbGetQuery(con, sql)$type_name)
+  }
+  duckdb_client_cache$types
+}
