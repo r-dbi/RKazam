@@ -203,6 +203,8 @@ duckdb_client_n_params <- function(stmt) {
 # For a statement without placeholders duckdb did that when preparing;
 # executing it again sends the SQL again, because duckdb runs
 # such a statement only once.
+# A statement with placeholders runs with the values bound last,
+# see duckdb_client_execute_bound().
 # As for the Kazam client, a query reports its columns,
 # any other statement, such as INSERT, has none and is complete at once.
 duckdb_client_execute <- function(stmt) {
@@ -210,7 +212,7 @@ duckdb_client_execute <- function(stmt) {
     stop("The statement has been finalized.", call. = FALSE)
   }
   if (stmt$n_params > 0) {
-    stop("The duckdb client cannot bind values yet.", call. = FALSE)
+    return(duckdb_client_execute_bound(stmt))
   }
   if (!stmt$fresh) {
     DBI::dbClearResult(stmt$result)
@@ -220,12 +222,15 @@ duckdb_client_execute <- function(stmt) {
     )
   }
   stmt$fresh <- FALSE
+  duckdb_client_describe_result(stmt)
+}
 
-  # Whether the statement returns rows: duckdb tells that by the kind
-  # of result it prepared, internal to its result objects like `n_param`.
+# Records what executing a statement left behind in duckdb:
+# its columns, whether it is complete, and how many rows it affected.
+duckdb_client_describe_result <- function(stmt) {
   # Not only SELECT returns rows, also e.g. INSERT ... RETURNING, PRAGMA,
   # and EXPLAIN.
-  query <- identical(stmt$result@stmt_lst$return_type, "QUERY_RESULT")
+  query <- duckdb_client_is_query(stmt)
   if (query) {
     stmt$columns <- duckdb_client_columns_of(stmt$result)
   } else {
@@ -235,6 +240,138 @@ duckdb_client_execute <- function(stmt) {
   stmt$rows_affected <- as.integer(DBI::dbGetRowsAffected(stmt$result))
   stmt$row_count <- 0L
   invisible(stmt)
+}
+
+# Whether a prepared statement returns rows: duckdb tells that by the kind
+# of result it prepared, internal to its result objects like `n_param`.
+duckdb_client_is_query <- function(stmt) {
+  identical(stmt$result@stmt_lst$return_type, "QUERY_RESULT")
+}
+
+# Like kazam_client_bind(), remembers values for the placeholders
+# of a prepared statement, to be used by the next execution.
+# `params` holds one typed value per placeholder, see glue_param():
+# its Kazam type and a vector in the storage of the Kazam server,
+# with one element per set of values (a batch).
+# duckdb binds R vectors of the classes it returns itself,
+# see duckdb_client_param_value(), so the values are converted here.
+# Nothing is sent to duckdb yet: duckdb runs a statement when values are bound,
+# the Kazam client only when it is executed.
+duckdb_client_bind <- function(stmt, params) {
+  if (is.null(stmt$result)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  stmt$params <- lapply(params, function(param) {
+    duckdb_client_param_value(param$type, param$value)
+  })
+  # The result of an earlier execution is gone:
+  # nothing has been fetched from the next one yet.
+  stmt$columns <- NULL
+  stmt$completed <- FALSE
+  stmt$row_count <- 0L
+  invisible(stmt)
+}
+
+# A bound value as the R vector that duckdb binds as the Kazam type `type`,
+# from the storage of the Kazam server, see kazam_server_types:
+# days and seconds since 1970-01-01 UTC become dates and timestamps,
+# and BIGINT a 64-bit integer if bit64 is installed
+# (see duckdb_client_bigint()), else a double.
+# A time of day, seconds since midnight, has no R class that duckdb binds as TIME:
+# duckdb binds a difftime as an INTERVAL, which it cannot cast to TIME or compare
+# with a TIME, e.g. in `INSERT INTO t VALUES (?)` or `WHERE a = ?`
+# for a TIME column `a`, or in `CAST(? AS TIME)`.
+# So a time is bound as text, such as "12:34:56.5", which duckdb casts to TIME
+# wherever a TIME is expected.
+# Where nothing tells duckdb to expect a TIME, the value stays text:
+# `SELECT ?` returns a string, not a time of day, as does the column of
+# `SELECT ? UNION ALL SELECT a`, and `? = '12:34:56.5'` compares strings.
+# The text is written like the literal that DBI's dbQuoteLiteral() writes
+# for a single time, so that such a comparison with a quoted time holds
+# when the times are equal.
+# Arithmetic on a time fails, because duckdb cannot choose a function
+# for text: `a + ?` for a TIME column `a`, `? + INTERVAL 1 HOUR`, `epoch(?)`.
+# Casting the placeholder tells duckdb what to expect:
+# `CAST(? AS TIME) + INTERVAL 1 HOUR`, `epoch(CAST(? AS TIME))`,
+# and `a + CAST(? AS INTERVAL)` to add a duration to a time.
+# A difftime, bound as an INTERVAL, would make these work
+# but break the comparisons and casts above, which are more common.
+# Booleans, integers, doubles, strings, and blobs (lists of raw vectors)
+# are bound as they are.
+duckdb_client_param_value <- function(type, value) {
+  switch(
+    type,
+    BIGINT = if (requireNamespace("bit64", quietly = TRUE)) {
+      bit64::as.integer64(value)
+    } else {
+      value
+    },
+    DATE = structure(value, class = "Date"),
+    TIME = duckdb_client_time_text(value),
+    TIMESTAMP = structure(value, class = c("POSIXct", "POSIXt"), tzone = "UTC"),
+    value
+  )
+}
+
+# Seconds since midnight as text that duckdb casts to TIME, such as "12:34:56"
+# or "12:34:56.5", written as DBI's dbQuoteLiteral() writes a single time:
+# without trailing zeros, the sign in front of the hours ("-00:00:01"),
+# and hours beyond 23 as they are ("25:00:00").
+# duckdb accepts up to "24:00:00" as a TIME and refuses longer times,
+# as it refuses all negative ones.
+# An infinite time has no such text and is an error.
+# The seconds are rounded to microseconds, the precision of duckdb's TIME,
+# so 4e-07 seconds become "00:00:00" (DBI writes "00:00:00.000000"),
+# while the Kazam engine keeps such a value as it is.
+duckdb_client_time_text <- function(seconds) {
+  # Rounded first, so that 59.9999999 seconds become a minute, not "60".
+  if (any(is.infinite(seconds))) {
+    stop("A time must be finite to be bound.", call. = FALSE)
+  }
+  seconds <- round(seconds, 6)
+  sign <- ifelse(seconds < 0, "-", "")
+  seconds <- abs(seconds)
+  fraction <- sub("\\.$", "", sub("0+$", "", sprintf("%09.6f", seconds %% 60)))
+  text <- sprintf(
+    "%s%02.0f:%02d:%s",
+    sign,
+    # A double: the hours of a long time do not fit into an integer.
+    seconds %/% 3600,
+    as.integer(seconds %% 3600 %/% 60),
+    fraction
+  )
+  text[is.na(seconds)] <- NA_character_
+  text
+}
+
+# Executes a statement with placeholders with the values bound last,
+# see duckdb_client_bind().
+# With a batch of values, duckdb runs the statement once per set of values,
+# stacks the rows of a query and adds up the rows a statement affects,
+# as the Kazam server does.
+# An empty batch runs nothing in duckdb, which then knows no columns.
+# The Kazam server runs a query once without values and returns none of its rows,
+# so here the query runs with missing values, and duckdb_client_fetch()
+# drops its rows; any other statement does nothing.
+duckdb_client_execute_bound <- function(stmt) {
+  params <- stmt$params
+  if (is.null(params)) {
+    stop("No values have been bound to the statement.", call. = FALSE)
+  }
+  stmt$empty <- length(params[[1]]) == 0
+  if (stmt$empty) {
+    if (!duckdb_client_is_query(stmt)) {
+      stmt$columns <- list(names = character(), types = character())
+      stmt$completed <- TRUE
+      stmt$rows_affected <- 0L
+      stmt$row_count <- 0L
+      return(invisible(stmt))
+    }
+    # Indexing with NA keeps the class: one missing value of each type.
+    params <- lapply(params, function(x) x[NA_integer_])
+  }
+  duckdb_client_rethrow(DBI::dbBind(stmt$result, unname(params)))
+  duckdb_client_describe_result(stmt)
 }
 
 # Whether `sql` holds more than one statement: a semicolon that is followed
@@ -417,6 +554,10 @@ duckdb_client_fetch <- function(stmt, n) {
     stop("The statement has been finalized.", call. = FALSE)
   }
   rows <- duckdb_client_rethrow(DBI::dbFetch(stmt$result, n = n))
+  if (isTRUE(stmt$empty)) {
+    # An empty batch, see duckdb_client_execute_bound().
+    rows <- rows[0, , drop = FALSE]
+  }
   # duckdb knows that a result without rows is complete before any fetch,
   # the Kazam client only learns it from a fetch: asking after the fetch
   # gives the same answer for both.

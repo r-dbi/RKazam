@@ -176,7 +176,7 @@ test_that("the duckdb engine sends queries and statements through duckdb_client_
   # A failing query leaves the open result alone.
   expect_error(DBI::dbSendQuery(con, "SELLECT"), "SELLECT")
   expect_s3_class(res2@state$statement, "duckdb_client_statement")
-  # Placeholders wait for values; binding is not converted yet.
+  # Placeholders wait for values from dbBind().
   expect_warning(DBI::dbSendQuery(con, "SELECT ? AS a"), "previous result")
   expect_warning(DBI::dbDisconnect(con), "open result")
   expect_error(DBI::dbSendQuery(con, "SELECT 1"), "closed")

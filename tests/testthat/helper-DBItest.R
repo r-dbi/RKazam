@@ -82,15 +82,23 @@ make_duckdb_context <- function() {
       # Needed only while the default is numeric:
       # a duckdb context with `bigint = "integer64"` would likely pass.
       "data_64_bit_lossless",
-      # TODO: Remove when dbBind() is converted to duckdb.
-      # The first part skips there, when appending the rows
-      # after creating an empty table that the other parts expect to hold rows.
-      "table_visible_in_other_connection",
-      "begin_write_disconnect",
-      # TODO: Remove when dbFetchArrow() is converted to duckdb.
+      # The default `bigint = "numeric"` also returns BIGINT as a double,
+      # which as.character() writes in scientific notation for 1e15,
+      # as for the Kazam context.
+      "roundtrip_64_bit_character",
+      "append_roundtrip_64_bit_character",
+      # dbRemoveTable(temporary = TRUE) sends Kazam's DROP TEMPORARY TABLE,
+      # which duckdb does not parse.
+      "remove_table_temporary_arg",
+      # TODO: Remove when dbFetchArrowChunk() is converted to duckdb.
       # This test skips there with a result open on the shared connection,
       # so the next test's query warns "Closing the previous result set".
+      "arrow_send_query_schema_stable",
+      # TODO: Remove when dbFetchArrow() is converted to duckdb.
+      # These tests skip there with a result open on the shared connection,
+      # so the next test's query warns "Closing the previous result set".
       "arrow_send_query_trivial",
+      "arrow_send_query_params",
       # TODO: Remove when dbExistsTable() is converted to duckdb.
       # The first part skips in dbWriteTableArrow() before writing the table
       # that the other parts read.

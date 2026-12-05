@@ -260,10 +260,6 @@ glue_rollback <- function(conn) {
 # Without `params`, a statement with placeholders waits for values from dbBind().
 # A statement that fails to execute is finalized, so that the server forgets it.
 glue_send_query <- function(conn, statement, params = NULL) {
-  if (!is.null(params)) {
-    # Binding is converted to duckdb with dbBind(), see glue_bind_statement().
-    glue_skip_if_duckdb(conn@state, "dbBind()")
-  }
   client <- glue_client(conn)
   stmt <- glue_call(conn@state, "prepare", client, statement)
   if (!is.null(params) || glue_call(conn@state, "n_params", stmt) == 0) {
@@ -271,7 +267,7 @@ glue_send_query <- function(conn, statement, params = NULL) {
       if (is.null(params)) {
         glue_call(conn@state, "execute", stmt)
       } else {
-        glue_bind_statement(stmt, params)
+        glue_bind_statement(conn@state, stmt, params)
       },
       error = function(e) {
         glue_call(conn@state, "finalize", stmt)
@@ -299,12 +295,11 @@ glue_send_query <- function(conn, statement, params = NULL) {
 # so that dbFetch() returns the rows for these values.
 # Binding again starts over, also if not all rows have been fetched.
 glue_bind <- function(res, params) {
-  glue_skip_if_duckdb(res@connection@state, "dbBind()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
   }
-  glue_bind_statement(stmt, params)
+  glue_bind_statement(res@connection@state, stmt, params)
   invisible(res)
 }
 
@@ -350,16 +345,19 @@ glue_bind_arrow <- function(res, params) {
 }
 
 # Checks `params` as the DBI specification asks, converts each element
-# to a typed value for the client, see glue_param(), then binds and executes.
+# to a typed value for the client, see glue_param(), then binds and executes
+# with the client of the connection whose state is `state`.
 # `params` is a list with one element per placeholder,
 # each a vector with one element per set of values: the client sends them
 # as a batch, and the server executes the statement once per set.
 # The results of a query are stacked, and the rows affected by a statement add up,
 # as if binding and executing each set of values separately.
+# One execution per set is slow for many rows, e.g. about 6.5 s per 10000 rows
+# in dbWriteTable() or dbAppendTable(), with either engine (duckdb's own dbBind() too).
 # Kazam's placeholders, `?` and `$1`, are positional: values are matched
 # by their position, and names are an error, as they would match nothing.
-glue_bind_statement <- function(stmt, params) {
-  n_params <- kazam_client_n_params(stmt)
+glue_bind_statement <- function(state, stmt, params) {
+  n_params <- glue_call(state, "n_params", stmt)
   if (n_params == 0) {
     stop("The statement has no placeholders to bind values to.", call. = FALSE)
   }
@@ -399,8 +397,8 @@ glue_bind_statement <- function(stmt, params) {
     warning("Factors converted to character.", call. = FALSE)
   }
 
-  kazam_client_bind(stmt, unname(lapply(params, glue_param)))
-  kazam_client_execute(stmt)
+  glue_call(state, "bind", stmt, unname(lapply(params, glue_param)))
+  glue_call(state, "execute", stmt)
 }
 
 # Converts an R vector to a typed value for the client:

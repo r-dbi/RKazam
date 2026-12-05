@@ -175,7 +175,7 @@ test_that("duckdb_client_prepare() counts placeholders and refuses closed connec
   con <- duckdb_client_connect(":memory:")
   stmt <- duckdb_client_prepare(con, "SELECT ? AS a, $2 AS b")
   expect_identical(duckdb_client_n_params(stmt), 2L)
-  expect_error(duckdb_client_execute(stmt), "bind")
+  expect_error(duckdb_client_execute(stmt), "No values have been bound")
   expect_error(duckdb_client_prepare(con, "SELLECT"), "SELLECT")
 
   duckdb_client_disconnect(con)
@@ -698,4 +698,237 @@ test_that("dbGetRowsAffected() on a duckdb result reports changed rows until cle
   expect_identical(DBI::dbGetRowsAffected(res), 0L)
   DBI::dbClearResult(res)
   expect_error(DBI::dbGetRowsAffected(res), "cleared")
+})
+
+test_that("duckdb_client_bind() binds typed values for the next execution", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(con, "SELECT ? AS a, ? AS b")
+  duckdb_client_bind(
+    stmt,
+    list(
+      list(type = "INTEGER", value = 1:2),
+      list(type = "VARCHAR", value = c("x", NA))
+    )
+  )
+  # Nothing has run yet.
+  expect_null(stmt$columns)
+  duckdb_client_execute(stmt)
+  expect_identical(
+    duckdb_client_columns(stmt),
+    list(names = c("a", "b"), types = c("INTEGER", "VARCHAR"))
+  )
+  # A batch stacks the rows of each set of values.
+  chunk <- duckdb_client_fetch(stmt, -1)
+  expect_identical(chunk$columns, list(1:2, c("x", NA)))
+  expect_true(duckdb_client_has_completed(stmt))
+
+  # Binding again starts over.
+  duckdb_client_bind(
+    stmt,
+    list(
+      list(type = "INTEGER", value = 3L),
+      list(type = "VARCHAR", value = "z")
+    )
+  )
+  expect_identical(duckdb_client_row_count(stmt), 0L)
+  duckdb_client_execute(stmt)
+  expect_identical(duckdb_client_fetch(stmt, -1)$columns, list(3L, "z"))
+
+  # An empty batch runs the query without values and returns no rows.
+  duckdb_client_bind(
+    stmt,
+    list(
+      list(type = "DOUBLE", value = double()),
+      list(type = "VARCHAR", value = character())
+    )
+  )
+  duckdb_client_execute(stmt)
+  expect_identical(duckdb_client_columns(stmt)$types, c("DOUBLE", "VARCHAR"))
+  chunk <- duckdb_client_fetch(stmt, -1)
+  expect_identical(chunk$nrow, 0L)
+  expect_identical(chunk$columns, list(double(), character()))
+  expect_true(duckdb_client_has_completed(stmt))
+
+  duckdb_client_finalize(stmt)
+  expect_error(duckdb_client_bind(stmt, list()), "finalized")
+})
+
+test_that("duckdb_client_bind() runs statements once per set of values", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE TABLE t (a INTEGER)")
+  stmt <- duckdb_client_prepare(con, "INSERT INTO t VALUES (?)")
+  duckdb_client_bind(stmt, list(list(type = "INTEGER", value = 1:3)))
+  duckdb_client_execute(stmt)
+  # The rows affected add up.
+  expect_identical(duckdb_client_rows_affected(stmt), 3L)
+  expect_true(duckdb_client_has_completed(stmt))
+
+  # An empty batch does nothing.
+  duckdb_client_bind(stmt, list(list(type = "INTEGER", value = integer())))
+  duckdb_client_execute(stmt)
+  expect_identical(duckdb_client_rows_affected(stmt), 0L)
+  expect_identical(DBI::dbGetQuery(con$connection, "SELECT * FROM t")$a, 1:3)
+  duckdb_client_finalize(stmt)
+})
+
+test_that("duckdb_client_param_value() turns server storage into R classes", {
+  expect_identical(
+    duckdb_client_param_value("DATE", 1),
+    as.Date("1970-01-02")
+  )
+  expect_identical(
+    duckdb_client_param_value("TIMESTAMP", 3600),
+    as.POSIXct("1970-01-01 01:00:00", tz = "UTC")
+  )
+  # Times become text, written like DBI's literals, rounded to microseconds.
+  expect_identical(
+    duckdb_client_param_value("TIME", c(45296.5, 60, 1.25, 59.9999999, NA)),
+    c("12:34:56.5", "00:01:00", "00:00:01.25", "00:01:00", NA)
+  )
+  # Signs and hours beyond 23 too, without the quotes.
+  for (seconds in c(-1, -3601.5, 90000, 1e15)) {
+    literal <- DBI::dbQuoteLiteral(
+      DBI::ANSI(),
+      as.difftime(seconds, units = "secs")
+    )
+    expect_identical(
+      duckdb_client_param_value("TIME", seconds),
+      gsub("'", "", literal@.Data)
+    )
+  }
+  expect_error(
+    duckdb_client_param_value("TIME", c(1, Inf)),
+    "must be finite"
+  )
+  expect_identical(duckdb_client_param_value("VARCHAR", "x"), "x")
+  skip_if_not_installed("bit64")
+  expect_identical(
+    duckdb_client_param_value("BIGINT", 1),
+    bit64::as.integer64(1)
+  )
+})
+
+test_that("dbBind() and params = on a duckdb connection match the Kazam engine", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(con, "SELECT ? AS a, ? AS b")
+  expect_identical(DBI::dbBind(res, list(1:2, c("x", "y"))), res)
+  expect_identical(
+    DBI::dbFetch(res),
+    data.frame(a = 1:2, b = c("x", "y"))
+  )
+  expect_error(DBI::dbBind(res, list(1)), "2 placeholders")
+  expect_error(DBI::dbBind(res, list(a = 1, b = 2)), "must not be named")
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbBind(res, list(1, 2)), "cleared")
+
+  # Values of each type come back as they were bound.
+  skip_if_not_installed("blob")
+  values <- list(
+    TRUE,
+    1.5,
+    as.Date("2020-01-01"),
+    as.POSIXct("2020-01-01 12:00:00", tz = "UTC"),
+    as.difftime(3600, units = "secs"),
+    blob::blob(as.raw(1:2))
+  )
+  rows <- DBI::dbGetQuery(
+    con,
+    "SELECT ? AS a, ? AS b, ? AS c, ? AS d, ? AS e, ? AS f",
+    params = values
+  )
+  expect_identical(rows$a, TRUE)
+  expect_identical(rows$b, 1.5)
+  expect_identical(rows$c, as.Date("2020-01-01"))
+  expect_equal(as.numeric(rows$d), as.numeric(values[[4]]))
+  # A time stays text where nothing asks for a TIME,
+  # see duckdb_client_param_value().
+  expect_identical(rows$e, "01:00:00")
+  expect_identical(unclass(rows$f)[[1]], as.raw(1:2))
+
+  # A time can be inserted into a TIME column, see duckdb_client_param_value().
+  DBI::dbExecute(con, "CREATE TEMPORARY TABLE times (a TIME)")
+  DBI::dbExecute(con, "INSERT INTO times VALUES (?)", params = values[5])
+  expect_equal(
+    as.numeric(DBI::dbGetQuery(con, "SELECT * FROM times")$a),
+    3600
+  )
+
+  DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  expect_identical(
+    DBI::dbExecute(con, "INSERT INTO t VALUES (?)", params = list(1:3)),
+    3L
+  )
+  # A failing bind leaves no open result behind.
+  expect_error(
+    DBI::dbExecute(con, "INSERT INTO t VALUES (?)", params = list("x")),
+    "x"
+  )
+  expect_identical(DBI::dbGetQuery(con, "SELECT * FROM t")$a, 1:3)
+
+  # Arrow results share the glue.
+  skip_if_not_installed("nanoarrow")
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a")
+  expect_identical(DBI::dbBind(res, list(1:2)), res)
+  DBI::dbClearResult(res)
+})
+
+test_that("dbBind() on a duckdb connection binds times wherever a TIME is expected", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  hour <- list(as.difftime(3600, units = "secs"))
+  DBI::dbExecute(con, "CREATE TEMPORARY TABLE tt (a TIME, b INTEGER)")
+
+  rows <- DBI::dbGetQuery(
+    con,
+    "INSERT INTO tt VALUES (?, 1) RETURNING a",
+    params = hour
+  )
+  expect_equal(as.numeric(rows$a, units = "secs"), 3600)
+  expect_identical(
+    DBI::dbExecute(con, "INSERT INTO tt SELECT ?, 3", params = hour),
+    1L
+  )
+  rows <- DBI::dbGetQuery(con, "SELECT CAST(? AS TIME) AS a", params = hour)
+  expect_equal(as.numeric(rows$a, units = "secs"), 3600)
+  rows <- DBI::dbGetQuery(
+    con,
+    "SELECT b FROM tt WHERE a = ? ORDER BY b",
+    params = hour
+  )
+  expect_identical(rows$b, c(1L, 3L))
+  # Compared with a time that DBI quoted, the text matches.
+  rows <- DBI::dbGetQuery(
+    con,
+    paste0("SELECT ? = ", DBI::dbQuoteLiteral(con, hour[[1]]), " AS a"),
+    params = hour
+  )
+  expect_true(rows$a)
+
+  # Arithmetic needs a cast, see duckdb_client_param_value().
+  expect_error(
+    DBI::dbGetQuery(con, "SELECT ? + INTERVAL 1 HOUR AS a", params = hour)
+  )
+  rows <- DBI::dbGetQuery(
+    con,
+    paste(
+      "SELECT CAST(? AS TIME) + INTERVAL 1 HOUR AS a,",
+      "epoch(CAST(? AS TIME)) AS b"
+    ),
+    params = c(hour, hour)
+  )
+  expect_equal(as.numeric(rows$a, units = "secs"), 7200)
+  expect_equal(rows$b, 3600)
+  rows <- DBI::dbGetQuery(
+    con,
+    "SELECT a + CAST(? AS INTERVAL) AS a FROM tt WHERE b = 1",
+    params = hour
+  )
+  expect_equal(as.numeric(rows$a, units = "secs"), 7200)
 })
