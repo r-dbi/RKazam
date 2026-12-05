@@ -270,8 +270,7 @@ glue_begin <- function(conn) {
 
 # Commits the transaction; without one, the server's error reaches the caller.
 glue_commit <- function(conn) {
-  glue_skip_if_duckdb(conn@state, "dbCommit()")
-  kazam_client_commit(glue_client(conn))
+  glue_call(conn@state, "commit", glue_client(conn))
   invisible(TRUE)
 }
 
