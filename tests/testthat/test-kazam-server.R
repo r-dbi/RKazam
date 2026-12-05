@@ -1073,3 +1073,30 @@ test_that("server op tables lists temporary and shared tables as stored", {
   expect_false(reply$ok)
   expect_match(reply$message, "not open")
 })
+
+test_that("server op table_exists resolves names like statements do", {
+  a <- kazam_test_session("kazam-test-table-exists")
+  b <- kazam_test_session("kazam-test-table-exists")
+  on.exit({
+    kazam_test_run(a, "DROP TABLE IF EXISTS shared")
+    kazam_server_request(a, list(op = "close_session"))
+    kazam_server_request(b, list(op = "close_session"))
+  })
+  exists <- function(session, name) {
+    kazam_server_request(session, list(op = "table_exists", name = name))$exists
+  }
+  expect_false(exists(a, "shared"))
+
+  kazam_test_run(a, "CREATE TABLE shared (a INTEGER)")
+  kazam_test_run(a, "CREATE TEMPORARY TABLE temp (a INTEGER)")
+  # Names match regardless of case; temporary tables are private.
+  expect_true(exists(a, "SHARED"))
+  expect_true(exists(b, "shared"))
+  expect_true(exists(a, "Temp"))
+  expect_false(exists(b, "temp"))
+
+  reply <- kazam_server_request(a, list(op = "table_exists", name = NA))
+  expect_false(reply$ok)
+  reply <- kazam_server_request("session-0", list(op = "table_exists", name = "t"))
+  expect_match(reply$message, "not open")
+})

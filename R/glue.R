@@ -113,6 +113,30 @@ glue_list_tables <- function(conn) {
   kazam_client_tables(glue_client(conn))
 }
 
+# Whether the connection sees a table of that name, temporary ones included.
+# DBI allows the name as a plain string, as SQL quoted by dbQuoteIdentifier(),
+# or as an Id; the server wants the plain name, so quoted names are unquoted.
+glue_exists_table <- function(conn, name) {
+  kazam_client_table_exists(glue_client(conn), glue_table_name(conn, name))
+}
+
+# The plain name of a table, from a string, quoted SQL, or an Id.
+# Quoting first validates the name (no NA, a single name)
+# and gives all three forms the same shape, which unquoting then undoes.
+# Kazam has no schemas, so an Id may only have a table component.
+glue_table_name <- function(conn, name) {
+  quoted <- dbQuoteIdentifier(conn, name)
+  if (length(quoted) != 1L) {
+    stop("The table name must be a single string.", call. = FALSE)
+  }
+  id <- dbUnquoteIdentifier(conn, quoted)[[1]]
+  components <- id@name
+  if (length(components) != 1L) {
+    stop("Kazam does not support schemas in table names.", call. = FALSE)
+  }
+  unname(components)
+}
+
 # The client handle of an open connection, or an error.
 glue_client <- function(conn) {
   client <- conn@state$client

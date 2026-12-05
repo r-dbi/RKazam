@@ -51,7 +51,8 @@ dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value,
   is_factor <- vapply(value, is.factor, logical(1))
   value[is_factor] <- lapply(value[is_factor], as.character)
 
-  if (!append || overwrite) {
+  # Appending to a table that does not exist yet creates it first.
+  if (!append || !dbExistsTable(conn, name)) {
     if (is.null(field.types)) {
       combined_field_types <- lapply(value, dbDataType, dbObj = conn)
     } else {

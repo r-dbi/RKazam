@@ -21,32 +21,10 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
-    # TODO: Remove when dbExistsTable() is implemented
-    # (the template's method turns any error of dbGetQuery() into FALSE,
-    # also for a closed or invalid connection)
-    "exists_table_closed_connection",
-    "exists_table_invalid_connection",
-    # (the template's method always returns FALSE, because the Kazam server
-    # does not support the COUNT(*) that it queries)
-    "exists_table_1",
-    "exists_table_temporary",
-    "exists_table_error",
-    "exists_table_name",
-    "exists_table_list",
-    "remove_table_list",
-    "remove_table_other_con",
-    "remove_table_temporary",
+    # TODO: Remove when dbBegin() is implemented
+    # (begin_write_commit_1 writes the table, then skips at dbBegin(),
+    # so begin_write_commit_2 finds the table without the committed row)
     "begin_write_commit",
-    # (dbWriteTable() needs dbExistsTable() to create a missing table
-    # when appending)
-    "append_table_new",
-    # (the default dbWriteTableArrow() asks dbExistsTable()
-    # whether to create the table, and creates it again)
-    "arrow_write_table_arrow_value_subset",
-    "arrow_write_table_arrow_value_shuffle",
-    "arrow_write_table_arrow_value_shuffle_subset",
-    "arrow_write_table_arrow_overwrite",
-    "arrow_write_table_arrow_append",
     # Kazam server: BIGINT is stored as a double, exact only up to 2^53,
     # so 64-bit integers beyond that cannot be returned without loss
     "data_64_bit_lossless",

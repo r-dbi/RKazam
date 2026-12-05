@@ -124,6 +124,17 @@ kazam_client_tables <- function(con) {
   kazam_client_request(con$session, list(op = "tables"))$tables
 }
 
+# Like checking sqlite_master for a name, asks whether the connection sees
+# a table, without reading it.
+# The server resolves the name as statements do (regardless of case,
+# temporary tables first), which a lookup in kazam_client_tables() would not.
+kazam_client_table_exists <- function(con, name) {
+  kazam_client_request(
+    con$session,
+    list(op = "table_exists", name = name)
+  )$exists
+}
+
 # Statements -------------------------------------------------------------------
 
 # Like PQprepare() in libpq or sqlite3_prepare_v2() in SQLite,
