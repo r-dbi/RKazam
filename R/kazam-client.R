@@ -139,6 +139,8 @@ kazam_client_prepare <- function(con, sql) {
   # Nothing has been fetched yet, so the client cannot know
   # whether rows remain: only a fetch that reaches the end sets this.
   stmt$completed <- FALSE
+  # Rows the server has sent so far, counted by the client as they arrive.
+  stmt$row_count <- 0L
   class(stmt) <- "kazam_statement"
   stmt
 }
@@ -177,6 +179,7 @@ kazam_client_fetch <- function(stmt, n) {
     list(op = "fetch", statement = stmt$id, n = n)
   )
   stmt$completed <- reply$completed
+  stmt$row_count <- stmt$row_count + reply$nrow
   list(
     names = stmt$columns$names,
     types = stmt$columns$types,
@@ -195,6 +198,17 @@ kazam_client_has_completed <- function(stmt) {
     stop("The statement has been finalized.", call. = FALSE)
   }
   stmt$completed
+}
+
+# Like a cursor's `rownumber` attribute in DB-API drivers,
+# reports how many rows of the statement's result have been fetched so far.
+# The client counts the rows as fetches deliver them, so no round trip is needed;
+# the count starts at zero, also for statements that return no rows.
+kazam_client_row_count <- function(stmt) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  stmt$row_count
 }
 
 # Like PQfname() and PQftype() in libpq, sqlite3_column_name() and

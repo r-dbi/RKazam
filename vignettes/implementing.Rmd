@@ -247,3 +247,6 @@ Fix the first failure in a run before looking at the others.
    implement `dbColumnInfo()` for results through `glue_column_info()`, which fails once the result is cleared
    and otherwise turns the names and SQL types from the new client verb `kazam_client_columns()` into the R classes that `dbFetch()` returns.
    The client remembers the column description that executing received, so the server is unchanged; no skip args change.
+17. [#156](https://github.com/r-dbi/RKazam/pull/156):
+   implement `dbGetRowCount()` for results through `glue_row_count()`, which fails once the result is cleared and otherwise asks the new client verb `kazam_client_row_count()`.
+   The statement handle counts the rows as fetches deliver them, like a DB-API cursor's `rownumber`, so the server is unchanged; no skip args change.
