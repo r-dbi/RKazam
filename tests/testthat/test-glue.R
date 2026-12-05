@@ -37,3 +37,23 @@ test_that("a connection maps R types like the driver", {
     DBI::dbDataType(Kazam(), data.frame(a = 1L, b = "x"))
   )
 })
+
+test_that("each new connection object gets its own state", {
+  expect_false(identical(new("KazamConnection")@state, new("KazamConnection")@state))
+
+  con <- new("KazamConnection")
+  expect_true(identical(initialize(con)@state, con@state))
+  expect_true(identical(new("KazamConnection", con)@state, con@state))
+})
+
+test_that("connecting opens a client connection and keeps it in the state", {
+  con <- DBI::dbConnect(Kazam())
+  expect_identical(con@dbname, ":memory:")
+  expect_s3_class(con@state$client, "kazam_connection")
+
+  con2 <- DBI::dbConnect(Kazam())
+  expect_false(identical(con@state, con2@state))
+
+  expect_error(DBI::dbConnect(Kazam(), dbname = 1), "dbname")
+  expect_output(print(DBI::dbConnect(Kazam(), dbname = "test-show")), "test-show")
+})

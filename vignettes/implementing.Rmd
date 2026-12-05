@@ -51,7 +51,7 @@ where the DBI package talks to a client library, and the client library talks to
    They never touch the client or the server directly.
 2. **Glue** (`R/glue.R`, since step 2):
    the bridge between DBI objects and the client.
-   It will create and hold the state of connections and results in environments,
+   It creates and holds the state of connections, and later of results, in environments,
    because S4 objects are copied on modification,
    but all copies of a connection must see that it has been closed.
    It will convert between the conventions of R and DBI and those of the client:
@@ -190,3 +190,8 @@ Fix the first failure in a run before looking at the others.
    implement `dbDataType()` for the connection through the same `glue_data_type()`,
    because the SQL types do not depend on a connection, which does not hold a client handle yet.
    DBItest's `data_type_connection` now runs and passes; no skip args change.
+6. [#145](https://github.com/r-dbi/RKazam/pull/145):
+   implement `dbConnect()` with a `dbname` argument, `":memory:"` by default.
+   The glue creates the connection's state environment through `glue_connect()` and keeps a client handle from `kazam_client_connect()` in it;
+   the server opens a session on a database from its registry, shared by name, or private for `":memory:"`.
+   DBItest's connection tests passed before; no skip args change.

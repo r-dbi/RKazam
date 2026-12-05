@@ -1,9 +1,8 @@
 #' @include Driver.R
 NULL
 
-KazamConnection <- function() {
-  # TODO: Add arguments
-  new("KazamConnection")
+KazamConnection <- function(dbname, state) {
+  new("KazamConnection", dbname = dbname, state = state)
 }
 
 #' @rdname DBI
@@ -12,9 +11,19 @@ setClass(
   "KazamConnection",
   contains = "DBIConnection",
   slots = list(
-    # TODO: Add slots
+    dbname = "character",
+    # Mutable state lives in an environment, created and filled by the glue:
+    # S4 objects are copied on modification,
+    # but all copies of a connection must see that it has been closed.
+    state = "environment"
   )
 )
+
+# Without an `initialize()` method, all objects created with `new()`
+# would share the environment of the class prototype.
+setMethod("initialize", "KazamConnection", function(.Object, ...) {
+  glue_fresh_state(callNextMethod(.Object, ...))
+})
 
 #' @export
 DBI::dbIsReadOnly

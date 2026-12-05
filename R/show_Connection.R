@@ -3,7 +3,7 @@
 #' @usage NULL
 show_KazamConnection <- function(object) {
   cat("<KazamConnection>\n")
-  # TODO: Print more details
+  cat("  dbname: ", object@dbname, "\n", sep = "")
 }
 #' @rdname DBI
 #' @export
