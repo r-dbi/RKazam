@@ -82,14 +82,9 @@ make_duckdb_context <- function() {
       # Needed only while the default is numeric:
       # a duckdb context with `bigint = "integer64"` would likely pass.
       "data_64_bit_lossless",
-      # TODO: Remove when dbIsValid(Result) is converted to duckdb.
+      # TODO: Remove when dbGetRowsAffected() is converted to duckdb.
       # These tests skip there with a result open on the shared connection,
       # so the next test's query warns "Closing the previous result set".
-      "send_query_only_one_result_set",
-      "send_statement_only_one_result_set",
-      "arrow_send_query_only_one_result_set",
-      # TODO: Remove when dbGetRowsAffected() is converted to duckdb.
-      # These tests skip there with a result open, as above.
       "send_query_immediate",
       "send_statement_immediate",
       "send_statement_trivial",

@@ -455,6 +455,48 @@ test_that("dbHasCompleted() follows fetching on a duckdb result", {
   DBI::dbClearResult(res)
 })
 
+test_that("duckdb_client_statement_is_open() is FALSE once finalized or disconnected", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(con, "SELECT 1 AS a")
+  expect_true(duckdb_client_statement_is_open(stmt))
+  duckdb_client_finalize(stmt)
+  expect_false(duckdb_client_statement_is_open(stmt))
+
+  # A statement cannot outlive its connection.
+  stmt <- duckdb_client_prepare(con, "SELECT 1 AS a")
+  duckdb_client_disconnect(con)
+  expect_false(duckdb_client_statement_is_open(stmt))
+})
+
+test_that("dbIsValid() on a duckdb result follows clearing and disconnecting", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
+  expect_true(DBI::dbIsValid(res))
+  DBI::dbClearResult(res)
+  expect_false(DBI::dbIsValid(res))
+
+  res <- DBI::dbSendStatement(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  expect_true(DBI::dbIsValid(res))
+  DBI::dbClearResult(res)
+
+  # Arrow results share the glue.
+  skip_if_not_installed("nanoarrow")
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
+  expect_true(DBI::dbIsValid(res))
+  DBI::dbClearResult(res)
+  expect_false(DBI::dbIsValid(res))
+
+  # A result cannot outlive its connection.
+  con2 <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  res <- DBI::dbSendQuery(con2, "SELECT 1 AS a")
+  expect_warning(DBI::dbDisconnect(con2), "open result")
+  expect_false(DBI::dbIsValid(res))
+})
+
 test_that("duckdb_client_column_value() turns factors into strings", {
   expect_identical(duckdb_client_column_value("VARCHAR", factor("a")), "a")
   expect_identical(duckdb_client_column_value("INTEGER", 1L), 1L)

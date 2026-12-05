@@ -735,9 +735,9 @@ glue_column_class <- function(type, bigint = "numeric") {
 # it has not been cleared, and its connection has not been closed.
 # Like dbIsValid() for connections, this never fails.
 glue_result_is_valid <- function(res) {
-  glue_skip_if_duckdb(res@connection@state, "dbIsValid()")
   stmt <- res@state$statement
-  !is.null(stmt) && kazam_client_statement_is_open(stmt)
+  !is.null(stmt) &&
+    glue_call(res@connection@state, "statement_is_open", stmt)
 }
 
 # Closes the open result of a connection, if any.
