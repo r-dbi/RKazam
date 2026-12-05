@@ -64,7 +64,7 @@ where the DBI package talks to a client library, and the client library talks to
    It will know nothing about DBI,
    and talk to the server only through one narrow "wire" function that sends a request and returns a reply, both plain lists,
    just like a network protocol.
-4. **Server** (`R/kazam-server.R`, planned):
+4. **Server** (`R/kazam-server.R`, since step 4):
    the "database server", with a registry of databases shared by name across connections,
    sessions with temporary tables and transactions,
    a tokenizer, parser, and evaluator for SQL,
@@ -87,9 +87,8 @@ The tests live in two files:
 - `tests/testthat/test-DBItest.R` runs all tests with `DBItest::test_all()`.
 
 Unit tests for the glue live in `tests/testthat/test-glue.R`,
-and those for the client in `tests/testthat/test-kazam-client.R`.
-Those for the server will live in their own file next to these,
-added together with the server.
+those for the client in `tests/testthat/test-kazam-client.R`,
+and those for the server in `tests/testthat/test-kazam-server.R`.
 
 
 ### Stubs
@@ -182,3 +181,8 @@ Fix the first failure in a run before looking at the others.
    implement `dbGetInfo()` for the driver through `glue_driver_info()`,
    which combines the package version with the version that the new client layer `R/kazam-client.R` reports through `kazam_client_version()`.
    DBItest's `get_info_driver` now runs and passes; no skip args change.
+4. [#143](https://github.com/r-dbi/RKazam/pull/143):
+   implement `dbDataType()` for the driver through `glue_data_type()`, which maps R classes to SQL types of the Kazam dialect.
+   The new server layer `R/kazam-server.R` defines these types in one place, `kazam_server_types`,
+   and the client asks for their names through the wire function `kazam_server_request()`, the first request of the protocol.
+   DBItest's `data_type_driver` now runs and passes; no skip args change.
