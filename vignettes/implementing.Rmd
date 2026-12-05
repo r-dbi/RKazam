@@ -342,3 +342,7 @@ and every later `dbBegin()` on that connection fails.
 32. [#171](https://github.com/r-dbi/RKazam/pull/171):
    implement `dbGetStatement()` for Arrow results through the same `glue_get_statement()` as for data frame results.
    No DBItest spec covers it, so a unit test in `test-glue.R` does; no skip args changed.
+33. [#172](https://github.com/r-dbi/RKazam/pull/172):
+   implement `dbGetRowCount()` for Arrow results through the same `glue_row_count()` as for data frame results;
+   rows fetched as Arrow pass through the client's fetch and count too.
+   A unit test in `test-glue.R` covers it; no skip args changed.

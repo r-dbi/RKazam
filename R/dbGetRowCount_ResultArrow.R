@@ -2,8 +2,7 @@
 #' @inheritParams DBI::dbGetRowCount
 #' @usage NULL
 dbGetRowCount_KazamResultArrow <- function(res, ...) {
-  # TODO: Implement, remove skip() call
-  testthat::skip("Not yet implemented: dbGetRowCount(ResultArrow)")
+  glue_row_count(res)
 }
 #' @rdname DBI
 #' @export

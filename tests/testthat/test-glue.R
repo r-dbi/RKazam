@@ -756,3 +756,17 @@ test_that("dbGetStatement() on an Arrow result returns the SQL until it is clear
   DBI::dbClearResult(res)
   expect_error(DBI::dbGetStatement(res), "cleared")
 })
+
+test_that("dbGetRowCount() on an Arrow result counts the rows fetched as Arrow", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a UNION ALL SELECT 2 AS a")
+  expect_identical(DBI::dbGetRowCount(res), 0L)
+  DBI::dbFetchArrowChunk(res)
+  expect_identical(DBI::dbGetRowCount(res), 2L)
+  DBI::dbFetchArrowChunk(res)
+  expect_identical(DBI::dbGetRowCount(res), 2L)
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbGetRowCount(res), "cleared")
+})
