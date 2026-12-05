@@ -2,10 +2,9 @@
 #' @inheritParams DBI::dbDataType
 #' @usage NULL
 dbDataType_KazamConnection <- function(dbObj, obj, ...) {
-  tryCatch(
-    callNextMethod(...),
-    error = function(e) testthat::skip("Not yet implemented: dbDataType(Connection)")
-  )
+  # The SQL types do not depend on the connection,
+  # so the connection answers like the driver does.
+  glue_data_type(obj)
 }
 #' @rdname DBI
 #' @export
