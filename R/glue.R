@@ -755,7 +755,6 @@ glue_close_result_of <- function(conn) {
 # so that the next query does not warn about it.
 # Clearing twice is harmless but suspicious, so DBI asks for a warning.
 glue_clear_result <- function(res) {
-  glue_skip_if_duckdb(res@connection@state, "dbClearResult()")
   conn_state <- res@connection@state
   if (identical(conn_state$result, res@state)) {
     conn_state$result <- NULL

@@ -422,3 +422,52 @@ test_that("duckdb_client_column_value() turns factors into strings", {
   # BIGINT is a double without bit64; the glue converts both.
   expect_identical(duckdb_client_column_value("BIGINT", 1e10), 1e10)
 })
+
+test_that("duckdb_client_finalize() clears the duckdb result, once", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  stmt <- duckdb_client_prepare(con, "SELECT 1 AS a")
+  result <- stmt$result
+  expect_true(DBI::dbIsValid(result))
+  duckdb_client_finalize(stmt)
+  expect_null(stmt$result)
+  expect_false(DBI::dbIsValid(result))
+  # Finalizing again does nothing, also after the connection is gone.
+  expect_no_warning(duckdb_client_finalize(stmt))
+  stmt <- duckdb_client_prepare(con, "SELECT 1 AS a")
+  duckdb_client_disconnect(con)
+  expect_no_warning(duckdb_client_finalize(stmt))
+  expect_null(stmt$result)
+})
+
+test_that("dbClearResult() finalizes a duckdb result, once", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
+  stmt <- res@state$statement
+  expect_invisible(expect_true(DBI::dbClearResult(res)))
+  expect_null(stmt$result)
+  expect_null(con@state$result)
+  expect_error(DBI::dbFetch(res), "cleared")
+  expect_warning(DBI::dbClearResult(res), "already been cleared")
+  # The connection has no open result left: the next query does not warn.
+  expect_no_warning(res <- DBI::dbSendQuery(con, "SELECT 2 AS b"))
+  DBI::dbClearResult(res)
+})
+
+test_that("an open duckdb result is finalized by the next query and by disconnecting", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  res1 <- DBI::dbSendQuery(con, "SELECT 1 AS a")
+  stmt1 <- res1@state$statement
+  expect_warning(
+    res2 <- DBI::dbSendQuery(con, "SELECT 2 AS b"),
+    "Closing the previous result set"
+  )
+  expect_null(stmt1$result)
+  stmt2 <- res2@state$statement
+  expect_warning(DBI::dbDisconnect(con), "open result set")
+  expect_null(stmt2$result)
+})

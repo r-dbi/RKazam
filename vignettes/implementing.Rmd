@@ -240,9 +240,10 @@ removes its skip, and removes the entries in the duckdb context's `default_skip`
 The DBItest run for the duckdb engine thus starts with mostly skips and ends with the same tests as the Kazam run, or more.
 `dbConnect()`, `dbIsValid()`, and `dbDisconnect()` for connections are converted together in the first step,
 because DBItest disconnects its shared connection outside of any test, where a skip would abort the whole run.
-Converting `dbSendQuery()` before `dbClearResult()` means that most queries in DBItest skip with their result still open:
-the next query on the shared connection closes it with a warning,
-so the few tests that expect no warning get TODO entries in the duckdb context's `default_skip` until `dbClearResult()` is converted.
+A test that skips between sending a query and clearing its result leaves that result open on the shared connection:
+the next test's query closes it with a warning.
+Until `dbClearResult()` was converted, this happened after most queries;
+since then, only the few tests that skip at a result method converted later leak, and they get TODO entries in the duckdb context's `default_skip`.
 
 ## Steps
 
@@ -426,3 +427,6 @@ so the few tests that expect no warning get TODO entries in the duckdb context's
 43. [#182](https://github.com/r-dbi/RKazam/pull/182):
    convert `dbFetch()`: `glue_fetch()` asks the engine's client for columns and rows through `glue_call()`, and the new `duckdb_client_columns()` and `duckdb_client_fetch()` return the same typed columns, completed flag, and row count as the Kazam client.
    BIGINT stays integer64 in the duckdb client, and `glue_bigint()` converts it exactly as `bigint` asks; no skip args changed.
+44. [#183](https://github.com/r-dbi/RKazam/pull/183):
+   convert `dbClearResult()`: `glue_clear_result()` and the closing of the previous result in `glue_close_result_of()` finalize the statement through `glue_call()`, and `duckdb_client_finalize()` clears the duckdb result.
+   Removed the TODO skip args for the three `*_result_valid` tests; added TODO skip args for the tests that still skip with an open result or after creating an empty table (until `dbIsValid()`, `dbGetRowsAffected()`, or `dbFetchArrow()` for results), and skipped `data_64_bit_lossless`, because the default `bigint = "numeric"` returns BIGINT as a double that loses precision beyond 2^53.
