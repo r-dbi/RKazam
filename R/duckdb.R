@@ -158,6 +158,45 @@ duckdb_client_types <- function() {
 
 # Catalog ----------------------------------------------------------------------
 
+# duckdb matches identifiers regardless of case for ASCII letters only:
+# "Ab" and "aB" name the same table, "É" and "é" two different ones.
+# The client folds names the same way, independent of the locale,
+# unlike tolower(), which in a UTF-8 locale also folds "É" to "é".
+duckdb_client_fold_case <- function(x) {
+  chartr(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "abcdefghijklmnopqrstuvwxyz",
+    x
+  )
+}
+
+# The same folding as an SQL expression, for names in duckdb's catalog:
+# SQL's lower() would also fold "É" to "é".
+# The folded name is turned into bytes (a BLOB), which compare byte by byte:
+# strings would compare under `SET default_collation`, and 'nocase'
+# would fold all case again, in `=` as in list_contains().
+duckdb_client_fold_case_sql <- function(x) {
+  paste0(
+    "encode(translate(",
+    x,
+    ", 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))"
+  )
+}
+
+# The schemas of a search path (a list of names from current_schemas()),
+# folded for comparison with a folded schema name: duckdb resolves
+# schema names regardless of ASCII case too, so `SET search_path = 'S'`
+# searches the schema "s".
+duckdb_client_fold_schemas_sql <- function(schemas) {
+  paste0(
+    "list_transform(",
+    schemas,
+    ", lambda s: ",
+    duckdb_client_fold_case_sql("s"),
+    ")"
+  )
+}
+
 # Like kazam_client_tables(), the names of the tables that the connection sees,
 # its temporary tables first, with their names as duckdb stores them.
 # duckdb's catalog functions duckdb_tables() and duckdb_views() also list
@@ -170,6 +209,7 @@ duckdb_client_types <- function() {
 # which duckdb searches after the schemas of `SET schema` or `SET search_path`.
 # It gives schema names only, so a search path entry that names a schema
 # of another database is taken as a schema of the current one.
+# Schema names are compared regardless of ASCII case, as duckdb does.
 # The Kazam server has no views, but duckdb lists them,
 # as the DBI specification of dbListTables() requires.
 duckdb_client_tables <- function(con) {
@@ -180,7 +220,11 @@ duckdb_client_tables <- function(con) {
     "WHERE NOT internal AND (",
     "(temporary AND schema_name = 'main') OR",
     "(database_name = current_database()",
-    "AND list_contains(current_schemas(true), schema_name))",
+    "AND list_contains(",
+    duckdb_client_fold_schemas_sql("current_schemas(true)"),
+    ",",
+    duckdb_client_fold_case_sql("schema_name"),
+    "))",
     ")"
   )
   sql <- paste(
@@ -198,15 +242,16 @@ duckdb_client_tables <- function(con) {
     sort(objects$name[!objects$temporary])
   )
   # A temporary table or view hides a table of the same name
-  # (regardless of case), as in the Kazam server: the name finds the temporary one.
+  # (regardless of ASCII case), as in the Kazam server:
+  # the name finds the temporary one.
   # Tables of the same name in several schemas on the search path
   # are listed once, under one of their spellings; any of them finds the table.
-  names[!duplicated(tolower(names))]
+  names[!duplicated(duckdb_client_fold_case(names))]
 }
 
 # Like kazam_client_table_exists(), whether the connection sees a table
 # of that name, without reading it.
-# Names are matched regardless of case, as the Kazam server does:
+# Names are matched regardless of ASCII case, as duckdb does:
 # a name exists if a statement could reach it by that name.
 # The client asks the same catalog query as duckdb_client_tables(),
 # so both always agree on which tables the connection sees:
@@ -221,13 +266,87 @@ duckdb_client_table_exists <- function(con, name) {
   if (!is.character(name) || length(name) != 1L || is.na(name)) {
     stop("A table name must be a single string.", call. = FALSE)
   }
-  tolower(name) %in% tolower(duckdb_client_tables(con))
+  duckdb_client_fold_case(name) %in%
+    duckdb_client_fold_case(duckdb_client_tables(con))
+}
+
+# Like kazam_client_table_columns(), describes the columns of a table
+# without reading its rows: list(names, types), in the table's order,
+# with the names as duckdb stores them.
+# The client reads duckdb's catalog of columns, duckdb_columns(),
+# with the name bound as a parameter, and keeps only the objects that
+# duckdb_client_tables() lists: temporary ones (schema "main" of the database
+# "temp") and those of the schemas of the current database on the search path.
+# Views are in the catalog too.
+# A statement such as DESCRIBE would also accept names that are not tables,
+# e.g. a file name ("data.csv") or URL that duckdb would read,
+# a table function, or a system view such as "pg_class".
+# Names match regardless of ASCII case only, as duckdb resolves them
+# (see duckdb_client_fold_case()): SQL's lower() would also fold "É" to "é".
+# Among several tables of that name, the temporary one
+# comes first, then the schemas in the order of the search path
+# (schema names also regardless of ASCII case),
+# as duckdb's own name resolution does.
+# Every sort key states its direction and the place of NULLs, because
+# `SET default_order` and `SET default_null_order` change the defaults;
+# names are compared as bytes (see duckdb_client_fold_case_sql()).
+# current_schemas(false) gives that order (current_schemas(true) starts with
+# the "main" of the temporary database); schemas that duckdb searches
+# in addition, such as "main", come after them.
+# The types are duckdb's own type names (e.g. "INTEGER", "INTERVAL"),
+# as the database names them, like the Kazam client's.
+# A view keeps the columns that duckdb recorded when it was created,
+# even if its base table has been dropped since and querying it fails.
+duckdb_client_table_columns <- function(con, name) {
+  if (!duckdb_client_is_open(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  if (!is.character(name) || length(name) != 1L || is.na(name)) {
+    stop("A table name must be a single string.", call. = FALSE)
+  }
+  sql <- paste(
+    "SELECT database_name, schema_name, table_name, column_name, data_type,",
+    "database_name = 'temp' AS temporary,",
+    "list_position(",
+    duckdb_client_fold_schemas_sql("current_schemas(false)"),
+    ",",
+    duckdb_client_fold_case_sql("schema_name"),
+    ") AS position",
+    "FROM duckdb_columns()",
+    "WHERE NOT internal AND",
+    duckdb_client_fold_case_sql("table_name"),
+    "= encode(?) AND (",
+    "(database_name = 'temp' AND schema_name = 'main') OR",
+    "(database_name = current_database()",
+    "AND list_contains(",
+    duckdb_client_fold_schemas_sql("current_schemas(true)"),
+    ",",
+    duckdb_client_fold_case_sql("schema_name"),
+    "))",
+    ")",
+    "ORDER BY temporary DESC NULLS LAST, position ASC NULLS LAST,",
+    "schema_name ASC NULLS LAST, column_index ASC NULLS LAST"
+  )
+  columns <- duckdb_client_rethrow(
+    DBI::dbGetQuery(
+      con$connection,
+      sql,
+      params = list(duckdb_client_fold_case(name))
+    )
+  )
+  if (nrow(columns) == 0L) {
+    stop("Table not found: ", name, call. = FALSE)
+  }
+  # The first row belongs to the table that the name finds.
+  table <- columns[c("database_name", "schema_name", "table_name")]
+  first <- Reduce(`&`, Map(`==`, table, table[1L, ]))
+  list(names = columns$column_name[first], types = columns$data_type[first])
 }
 
 # Like kazam_client_drop_table(), removes a table with a DROP statement,
 # written in duckdb's SQL.
 # duckdb resolves a bare name as duckdb_client_tables() and
-# duckdb_client_table_exists() assume: regardless of case,
+# duckdb_client_table_exists() assume: regardless of ASCII case,
 # a temporary table first, then the schemas on the search path,
 # so the table that is dropped is the one these two see by that name.
 # duckdb has no DROP TEMPORARY TABLE: its temporary tables live in

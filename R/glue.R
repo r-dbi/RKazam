@@ -210,11 +210,15 @@ glue_remove_table <- function(
 
 # The names of the columns of a table, in order, as the table stores them.
 # The table name takes the same forms as in glue_exists_table();
-# a table that the connection does not see is an error from the server.
+# a table that the connection does not see is an error from the engine.
 glue_list_fields <- function(conn, name) {
-  glue_skip_if_duckdb(conn@state, "dbListFields()")
   client <- glue_client(conn)
-  kazam_client_table_columns(client, glue_table_name(conn, name))$names
+  glue_call(
+    conn@state,
+    "table_columns",
+    client,
+    glue_table_name(conn, name)
+  )$names
 }
 
 # The plain name of a table, from a string, quoted SQL, or an Id.

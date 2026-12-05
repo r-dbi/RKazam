@@ -997,6 +997,35 @@ test_that("duckdb_client_tables() follows the search path", {
   }
 })
 
+test_that("duckdb_client_tables() folds ASCII case only, in every locale", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  # duckdb treats "\u00c9" and "\u00e9" as two tables, "Ab" and "aB" as one.
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00c9\" (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00e9\" (b INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"Ab\" (c INTEGER)")
+  expect_error(
+    DBI::dbExecute(con$connection, "CREATE TABLE \"aB\" (d INTEGER)"),
+    "already exists"
+  )
+  expect_identical(duckdb_client_fold_case("\u00c9Ab"), "\u00c9ab")
+  for (locale in c("C", "C.UTF-8")) {
+    old <- Sys.getlocale("LC_CTYPE")
+    ok <- suppressWarnings(Sys.setlocale("LC_CTYPE", locale)) != ""
+    if (ok) {
+      expect_setequal(duckdb_client_tables(con), c("\u00c9", "\u00e9", "Ab"))
+      expect_true(duckdb_client_table_exists(con, "\u00c9"))
+      expect_true(duckdb_client_table_exists(con, "\u00e9"))
+      expect_true(duckdb_client_table_exists(con, "AB"))
+    }
+    Sys.setlocale("LC_CTYPE", old)
+  }
+  DBI::dbExecute(con$connection, "DROP TABLE \"\u00c9\"")
+  expect_false(duckdb_client_table_exists(con, "\u00c9"))
+  expect_true(duckdb_client_table_exists(con, "\u00e9"))
+})
+
 test_that("dbListTables() on a duckdb connection matches the Kazam engine", {
   skip_if_not_installed("duckdb")
   tables <- list()
@@ -1189,4 +1218,238 @@ test_that("dbRemoveTable() on a duckdb connection matches the Kazam engine", {
   }
   # The same order for both engines, whatever the locale.
   expect_identical(tables$duckdb, tables$kazam)
+})
+
+test_that("duckdb_client_table_columns() describes the table that the name finds", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(
+    con$connection,
+    "CREATE TABLE \"My Table\" (b INTEGER, \"A b\" VARCHAR, i INTERVAL)"
+  )
+  DBI::dbExecute(
+    con$connection,
+    "INSERT INTO \"My Table\" VALUES (1, 'x', NULL)"
+  )
+  DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT 1 AS q, 'a' AS p")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.st (y INTEGER, x INTEGER)")
+
+  # The table's column order, with duckdb's type names,
+  # also for types that the client cannot fetch.
+  expect_identical(
+    duckdb_client_table_columns(con, "My Table"),
+    list(
+      names = c("b", "A b", "i"),
+      types = c("INTEGER", "VARCHAR", "INTERVAL")
+    )
+  )
+  # Names are matched regardless of case; views are described like tables.
+  expect_identical(
+    duckdb_client_table_columns(con, "my table")$names,
+    c("b", "A b", "i")
+  )
+  expect_identical(duckdb_client_table_columns(con, "V")$names, c("q", "p"))
+
+  # A temporary table hides the table of the same name, regardless of case,
+  # as in duckdb_client_tables() and in the Kazam server.
+  DBI::dbExecute(
+    con$connection,
+    "CREATE TEMPORARY TABLE \"MY TABLE\" (z INTEGER)"
+  )
+  expect_identical(duckdb_client_table_columns(con, "My Table")$names, "z")
+
+  # Tables of schemas off the search path are not found by a bare name,
+  # as duckdb_client_table_exists() agrees.
+  expect_false(duckdb_client_table_exists(con, "st"))
+  expect_error(duckdb_client_table_columns(con, "st"), "not found")
+  DBI::dbExecute(con$connection, "SET search_path = 's,main'")
+  expect_true(duckdb_client_table_exists(con, "st"))
+  expect_identical(duckdb_client_table_columns(con, "ST")$names, c("y", "x"))
+  DBI::dbExecute(con$connection, "RESET search_path")
+
+  # Names are plain names: quotes or dots are part of the name.
+  expect_error(duckdb_client_table_columns(con, "s.st"), "not found")
+  expect_error(duckdb_client_table_columns(con, "missing"), "not found")
+  expect_error(duckdb_client_table_columns(con, NA_character_), "single string")
+  expect_error(duckdb_client_table_columns(con, c("a", "b")), "single string")
+
+  duckdb_client_disconnect(con)
+  expect_error(duckdb_client_table_columns(con, "v"), "closed")
+})
+
+test_that("duckdb_client_table_columns() follows the order of the search path", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE t (m INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.T (s INTEGER)")
+  # The first schema on the search path that has the table wins,
+  # as for the statements that duckdb runs.
+  for (path in c("s,main", "main,s")) {
+    DBI::dbExecute(con$connection, paste0("SET search_path = '", path, "'"))
+    expect_identical(
+      duckdb_client_table_columns(con, "t")$names,
+      names(DBI::dbGetQuery(con$connection, "SELECT * FROM t"))
+    )
+  }
+  DBI::dbExecute(con$connection, "SET search_path = 's,main'")
+  expect_identical(duckdb_client_table_columns(con, "t")$names, "s")
+})
+
+test_that("duckdb_client_table_columns() ignores the default sort order settings", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(
+    con$connection,
+    "CREATE TABLE t (a INTEGER, b INTEGER, c INTEGER)"
+  )
+  DBI::dbExecute(con$connection, "CREATE TABLE s.t (x INTEGER)")
+  DBI::dbExecute(con$connection, "SET default_order = 'desc'")
+  DBI::dbExecute(con$connection, "SET default_null_order = 'nulls_first'")
+  expect_identical(
+    duckdb_client_table_columns(con, "t")$names,
+    c("a", "b", "c")
+  )
+  # With only s on the search path, main is searched after it.
+  DBI::dbExecute(con$connection, "SET search_path = 's'")
+  expect_identical(
+    duckdb_client_table_columns(con, "t")$names,
+    names(DBI::dbGetQuery(con$connection, "SELECT * FROM t"))
+  )
+  expect_identical(duckdb_client_table_columns(con, "T")$names, "x")
+})
+
+test_that("duckdb_client_table_columns() folds ASCII case only", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  # duckdb treats "\u00c9" and "\u00e9" as two tables.
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00c9a\" (upper INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00e9a\" (lower INTEGER)")
+  expect_identical(duckdb_client_table_columns(con, "\u00c9A")$names, "upper")
+  expect_identical(duckdb_client_table_columns(con, "\u00e9A")$names, "lower")
+  DBI::dbExecute(con$connection, "DROP TABLE \"\u00c9a\"")
+  expect_error(duckdb_client_table_columns(con, "\u00c9a"), "not found")
+  # A collation set by the user does not change how names match.
+  DBI::dbExecute(con$connection, "SET default_collation = 'nocase'")
+  expect_error(duckdb_client_table_columns(con, "\u00c9a"), "not found")
+  expect_identical(duckdb_client_table_columns(con, "\u00e9A")$names, "lower")
+})
+
+test_that("duckdb catalog verbs match schema names regardless of ASCII case only", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  DBI::dbExecute(con$connection, "CREATE SCHEMA s")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.u (x INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE t (m INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE TABLE s.t (s INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE SCHEMA \"\u00c9\"")
+  DBI::dbExecute(con$connection, "CREATE TABLE \"\u00c9\".w (e INTEGER)")
+  # duckdb's own resolution is the reference: "S" searches the schema "s".
+  DBI::dbExecute(con$connection, "SET search_path = 'S'")
+  for (table in c("u", "t")) {
+    expect_identical(
+      duckdb_client_table_columns(con, table)$names,
+      names(DBI::dbGetQuery(con$connection, paste("SELECT * FROM", table)))
+    )
+  }
+  expect_identical(duckdb_client_table_columns(con, "t")$names, "s")
+  expect_true(duckdb_client_table_exists(con, "u"))
+  expect_setequal(duckdb_client_tables(con), c("t", "u"))
+  # A non-ASCII schema name is not folded, also with a case-insensitive
+  # default collation.
+  DBI::dbExecute(con$connection, "CREATE SCHEMA \"\u00e9\"")
+  DBI::dbExecute(con$connection, "SET default_collation = 'nocase'")
+  DBI::dbExecute(con$connection, "SET search_path = '\u00e9'")
+  expect_error(
+    DBI::dbGetQuery(con$connection, "SELECT * FROM w"),
+    "does not exist"
+  )
+  expect_false(duckdb_client_table_exists(con, "w"))
+  expect_error(duckdb_client_table_columns(con, "w"), "not found")
+  DBI::dbExecute(con$connection, "SET search_path = '\u00c9'")
+  expect_true(duckdb_client_table_exists(con, "w"))
+  expect_identical(duckdb_client_table_columns(con, "W")$names, "e")
+})
+
+test_that("duckdb_client_table_columns() only describes tables and views", {
+  skip_if_not_installed("duckdb")
+  con <- duckdb_client_connect(":memory:")
+  on.exit(duckdb_client_disconnect(con))
+  # A file name that duckdb would read in a query is not a table,
+  # neither is a URL, a system view, or a table function:
+  # the client never sends the name to duckdb as SQL.
+  dir <- tempfile()
+  dir.create(dir)
+  old <- setwd(dir)
+  on.exit(setwd(old), add = TRUE)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  writeLines(c("a,b", "1,2"), "data.csv")
+  expect_identical(
+    names(DBI::dbGetQuery(con$connection, "SELECT * FROM \"data.csv\"")),
+    c("a", "b")
+  )
+  expect_error(duckdb_client_table_columns(con, "data.csv"), "not found")
+  expect_error(
+    duckdb_client_table_columns(con, "https://example.com/data.parquet"),
+    "not found"
+  )
+  expect_error(duckdb_client_table_columns(con, "pg_class"), "not found")
+  expect_error(duckdb_client_table_columns(con, "duckdb_tables"), "not found")
+  # These names do not exist for dbExistsTable() either.
+  expect_false(duckdb_client_table_exists(con, "data.csv"))
+  expect_false(duckdb_client_table_exists(con, "pg_class"))
+
+  # A view keeps the columns recorded when it was created,
+  # even after its base table is gone.
+  DBI::dbExecute(con$connection, "CREATE TABLE base (a INTEGER)")
+  DBI::dbExecute(con$connection, "CREATE VIEW v AS SELECT a FROM base")
+  DBI::dbExecute(con$connection, "DROP TABLE base")
+  expect_identical(duckdb_client_table_columns(con, "v")$names, "a")
+})
+
+test_that("dbListFields() on a duckdb connection matches the Kazam engine", {
+  skip_if_not_installed("duckdb")
+  # Every connection is closed at the end, also if an expectation fails.
+  cons <- list()
+  on.exit(
+    for (con in cons) {
+      if (DBI::dbIsValid(con)) DBI::dbDisconnect(con)
+    },
+    add = TRUE
+  )
+  fields <- list()
+  for (engine in c("kazam", "duckdb")) {
+    con <- DBI::dbConnect(Kazam(), engine = engine)
+    cons[[engine]] <- con
+    DBI::dbExecute(
+      con,
+      "CREATE TABLE \"My Table\" (b INTEGER, \"A b\" VARCHAR)"
+    )
+    DBI::dbExecute(con, "CREATE TABLE t (a INTEGER)")
+    DBI::dbExecute(con, "CREATE TEMPORARY TABLE t (c INTEGER, a INTEGER)")
+    fields[[engine]] <- list(
+      DBI::dbListFields(con, "My Table"),
+      DBI::dbListFields(con, DBI::dbQuoteIdentifier(con, "My Table")),
+      DBI::dbListFields(con, DBI::Id(table = "MY TABLE")),
+      DBI::dbListFields(con, "T")
+    )
+    # The table's column order, not sorted; the temporary table first.
+    expect_identical(
+      fields[[engine]],
+      list(c("b", "A b"), c("b", "A b"), c("b", "A b"), c("c", "a"))
+    )
+    expect_error(DBI::dbListFields(con, "missing"), "not found")
+    expect_error(DBI::dbListFields(con, c("a", "b")), "single")
+    expect_error(DBI::dbListFields(con, ""), "must not be empty")
+    DBI::dbDisconnect(con)
+    expect_error(DBI::dbListFields(con, "t"), "closed")
+  }
+  expect_identical(fields$duckdb, fields$kazam)
 })

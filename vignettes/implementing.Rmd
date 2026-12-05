@@ -456,8 +456,11 @@ since then, only the few tests that skip at a result method converted later leak
    convert `dbListTables()`: `glue_list_tables()` calls the client through `glue_call()`, and the new `duckdb_client_tables()` reads duckdb's catalog, keeping the temporary tables and views and those of the schemas of the current database on duckdb's search path, which bare names find, in the Kazam server's order (temporary ones first, each scope sorted like the server's `ls()`); unlike the Kazam server, duckdb has views, which the DBI specification asks to list.
    No skip args changed.
 53. [#192](https://github.com/r-dbi/RKazam/pull/192):
-   convert `dbExistsTable()`: `glue_exists_table()` calls the client through `glue_call()`, and the new `duckdb_client_table_exists()` looks the name up, regardless of case, among the tables that `duckdb_client_tables()` lists.
+   convert `dbExistsTable()`: `glue_exists_table()` calls the client through `glue_call()`, and the new `duckdb_client_table_exists()` looks the name up, regardless of ASCII case, among the tables that `duckdb_client_tables()` lists.
    Removed the skip arg for `arrow_write_table_arrow_visible_in_other_connection`; added one for `begin_write_commit` until `dbBegin()` is converted.
 54. [#193](https://github.com/r-dbi/RKazam/pull/193):
    convert `dbRemoveTable()`, which used to write Kazam's `DROP TEMPORARY TABLE` itself: `glue_remove_table()` passes the plain name and the options `temporary` and `fail_if_missing` to the new client verb `drop_table` through `glue_call()`, and each client writes the statement in its engine's SQL; `duckdb_client_drop_table()` names a temporary table as `temp.main.<name>`, where duckdb keeps them, and otherwise lets duckdb resolve the name as `duckdb_client_tables()` does.
    Removed the skip arg for `remove_table_temporary_arg`.
+55. [#194](https://github.com/r-dbi/RKazam/pull/194):
+   convert `dbListFields()`: `glue_list_fields()` calls the client verb `table_columns` through `glue_call()`, and the new `duckdb_client_table_columns()` reads duckdb's catalog `duckdb_columns()` with the name bound as a parameter and finds the table as `duckdb_client_tables()` does (regardless of ASCII case, temporary tables first, then the search path, views included), keeping the table's column order; unlike `DESCRIBE`, it never takes a file name, URL, or system view for a table.
+   No skip args changed.
