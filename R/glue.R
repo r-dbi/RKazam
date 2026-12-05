@@ -264,6 +264,17 @@ glue_row_count <- function(res) {
   kazam_client_row_count(stmt)
 }
 
+# The number of rows that executing the result's statement changed,
+# as the client handle reports it: zero for a query.
+# A cleared result has no handle any more, so this fails, as the DBI spec asks.
+glue_rows_affected <- function(res) {
+  stmt <- res@state$statement
+  if (is.null(stmt)) {
+    stop("The result has been cleared.", call. = FALSE)
+  }
+  kazam_client_rows_affected(stmt)
+}
+
 # The statement of a result is the SQL text its client statement handle was prepared from.
 # A cleared result has no handle any more, so this fails, as the DBI spec asks.
 glue_get_statement <- function(res) {

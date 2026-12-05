@@ -219,6 +219,18 @@ kazam_client_row_count <- function(stmt) {
   stmt$row_count
 }
 
+# Like PQcmdTuples() in libpq, sqlite3_changes() in SQLite,
+# or a cursor's `rowcount` attribute in DB-API drivers,
+# reports how many rows executing the statement changed.
+# The server sent the number with its reply to execute, so no round trip is needed:
+# zero for a query, NA for a statement that has not been executed yet.
+kazam_client_rows_affected <- function(stmt) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  stmt$rows_affected
+}
+
 # Like PQfname() and PQftype() in libpq, sqlite3_column_name() and
 # sqlite3_column_decltype() in SQLite, or a cursor's `description` in DB-API drivers,
 # describes the columns of an executed statement: their names and SQL types.
