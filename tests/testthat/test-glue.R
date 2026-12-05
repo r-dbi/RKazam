@@ -218,3 +218,37 @@ test_that("an out-of-range placeholder is an error, not a crash", {
   expect_error(DBI::dbSendQuery(con, "SELECT $99999999999"), "parameter number")
   DBI::dbDisconnect(con)
 })
+
+test_that("dbClearResult() frees the statement on the server, once", {
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(con, "SELECT 1 AS a")
+  id <- res@state$statement$id
+  statements <- kazam_server_session(con@state$client$session)$statements
+  expect_true(exists(id, envir = statements, inherits = FALSE))
+
+  expect_invisible(expect_true(DBI::dbClearResult(res)))
+  expect_false(exists(id, envir = statements, inherits = FALSE))
+  expect_null(res@state$statement)
+  expect_null(con@state$result)
+  expect_error(DBI::dbFetch(res), "cleared")
+
+  expect_warning(
+    expect_invisible(expect_true(DBI::dbClearResult(res))),
+    "already been cleared"
+  )
+  # No warnings once the result is gone: neither a new query nor disconnecting.
+  expect_warning(res <- DBI::dbSendQuery(con, "SELECT 2 AS a"), NA)
+  DBI::dbClearResult(res)
+})
+
+test_that("clearing a result that was replaced leaves the open one alone", {
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res1 <- DBI::dbSendQuery(con, "SELECT 1 AS a")
+  expect_warning(res2 <- DBI::dbSendQuery(con, "SELECT 2 AS a"), "previous")
+  expect_warning(DBI::dbClearResult(res1), "already been cleared")
+  expect_identical(con@state$result, res2@state)
+  expect_identical(DBI::dbFetch(res2)$a, 2L)
+  DBI::dbClearResult(res2)
+})
