@@ -283,3 +283,14 @@ test_that("kazam_client_table_columns() describes a table", {
   )
   expect_error(kazam_client_table_columns(con, "u"), "Table not found")
 })
+
+test_that("kazam_client_begin() starts a transaction on the server", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  kazam_client_begin(con)
+  # The server knows about the transaction, the client keeps no state.
+  expect_error(kazam_client_begin(con), "already active")
+  expect_error(kazam_client_exec(con, "BEGIN TRANSACTION"), "already active")
+  kazam_client_disconnect(con)
+  expect_error(kazam_client_begin(con), "closed")
+})

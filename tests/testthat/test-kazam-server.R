@@ -1122,3 +1122,56 @@ test_that("server op table_columns describes a table without reading it", {
   expect_match(reply$message, "Table not found: missing")
   expect_false(columns(NA)$ok)
 })
+
+test_that("BEGIN parses, with or without TRANSACTION", {
+  expect_identical(kazam_sql_parse("BEGIN")$kind, "begin")
+  expect_identical(kazam_sql_parse("begin transaction;")$kind, "begin")
+  expect_error(kazam_sql_parse("BEGIN WORK"), "Syntax error")
+})
+
+test_that("BEGIN gives the session a private working copy of the tables", {
+  dbname <- "kazam-test-begin"
+  a <- kazam_test_session(dbname)
+  b <- kazam_test_session(dbname)
+  on.exit({
+    kazam_server_request(a, list(op = "close_session"))
+    kazam_test_run(b, "DROP TABLE IF EXISTS shared")
+    kazam_test_run(b, "DROP TABLE IF EXISTS created")
+    kazam_server_request(b, list(op = "close_session"))
+  })
+  kazam_test_run(a, "CREATE TABLE shared (a INTEGER)")
+  kazam_test_run(a, "INSERT INTO shared VALUES (1)")
+  kazam_test_run(a, "CREATE TEMPORARY TABLE temp (a INTEGER)")
+
+  expect_identical(kazam_test_run(a, "BEGIN")$rows_affected, 0L)
+  kazam_test_run(a, "INSERT INTO shared VALUES (2)")
+  kazam_test_run(a, "INSERT INTO temp VALUES (3)")
+  kazam_test_run(a, "CREATE TABLE created (a INTEGER)")
+
+  # The session sees its own changes ...
+  expect_identical(kazam_test_run(a, "SELECT a FROM shared")$columns$a, 1:2)
+  expect_identical(kazam_test_run(a, "SELECT a FROM temp")$columns$a, 3L)
+  # ... other sessions don't,
+  expect_identical(kazam_test_run(b, "SELECT a FROM shared")$columns$a, 1L)
+  expect_error(kazam_test_run(b, "SELECT a FROM created"), "Table not found")
+  # and the originals are kept unchanged for a later ROLLBACK.
+  session <- kazam_server_session(a)
+  expect_identical(session$database$tables$shared$columns[[1]], 1L)
+  expect_identical(session$temp_tables$temp$nrow, 0L)
+  expect_false(exists("created", envir = session$database$tables))
+
+  # Changes of other sessions are not seen either (snapshot isolation).
+  kazam_test_run(b, "INSERT INTO shared VALUES (4)")
+  expect_identical(kazam_test_run(a, "SELECT a FROM shared")$columns$a, 1:2)
+
+  # Transactions do not nest.
+  expect_error(kazam_test_run(a, "BEGIN"), "already active")
+
+  # Closing the session drops the transaction.
+  kazam_server_request(a, list(op = "close_session"))
+  expect_identical(
+    kazam_test_run(b, "SELECT a FROM shared")$columns$a,
+    c(1L, 4L)
+  )
+  expect_error(kazam_test_run(b, "SELECT a FROM created"), "Table not found")
+})

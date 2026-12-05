@@ -343,3 +343,24 @@ kazam_client_finalize <- function(stmt) {
   stmt$id <- NULL
   invisible(stmt)
 }
+
+# Like sqlite3_exec() in SQLite or PQexec() in libpq,
+# runs a statement without placeholders once and forgets it,
+# for statements whose only interest is their effect.
+kazam_client_exec <- function(con, sql) {
+  stmt <- kazam_client_prepare(con, sql)
+  on.exit(kazam_client_finalize(stmt))
+  kazam_client_execute(stmt)
+  invisible(con)
+}
+
+# Transactions -----------------------------------------------------------------
+
+# Like DB-API drivers and libpq, the client starts a transaction
+# by sending the SQL statement BEGIN; the server keeps track of it.
+# The client remembers nothing about the transaction,
+# so BEGIN sent in any other way, for example by kazam_client_prepare(),
+# works the same, and a second BEGIN is an error from the server.
+kazam_client_begin <- function(con) {
+  kazam_client_exec(con, "BEGIN")
+}

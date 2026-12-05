@@ -78,6 +78,21 @@ where the DBI package talks to a client library, and the client library talks to
 In short, the creation of environments that store connection state belongs in the glue,
 and the parsing of SQL belongs in the server.
 
+### Transactions
+
+Transactions are SQL statements, as in Postgres, SQLite, and duckdb:
+`dbBegin()` sends `BEGIN` through the client verb `kazam_client_begin()`, and `COMMIT` and `ROLLBACK` will work the same way.
+Only the server knows whether a transaction is active, so neither the glue nor the client keeps track of it,
+and a nested `BEGIN` is an error from the server.
+`BEGIN` gives the session private working copies of its temporary tables and of the shared tables,
+which all statements of the session read and write until the transaction ends.
+Copying is cheap, because R copies a table only when a statement changes it.
+Other sessions keep seeing the original tables, so they do not see uncommitted changes,
+and the originals are the snapshot that `ROLLBACK` restores by dropping the copies.
+`COMMIT` publishes the copies: the temporary ones replace the session's tables,
+and the shared tables that the transaction changed are written back to the database.
+Closing the session drops an open transaction.
+
 
 ## The test loop
 
@@ -168,6 +183,8 @@ The comments that start with `#'` are the text of the specification, the same te
 Many failures are not in the method that the test is named after:
 a test that fails halfway can leave a result set open and make the next test fail.
 Fix the first failure in a run before looking at the others.
+Likewise, a test that skips inside a transaction on the connection that all tests share leaves the transaction open,
+and every later `dbBegin()` on that connection fails.
 
 
 ## Steps
@@ -284,3 +301,7 @@ Fix the first failure in a run before looking at the others.
    implement `dbListFields()` for names and `Id`s through `glue_list_fields()` and the new client verb `kazam_client_table_columns()`, which sends a `table_columns` request.
    The server answers from its catalog with the column names as stored and in order, or with an error for a missing table;
    `glue_table_name()` now rejects an empty name with its own message, and no skip args changed.
+24. [#163](https://github.com/r-dbi/RKazam/pull/163):
+   implement `dbBegin()` through `glue_begin()` and the new client verb `kazam_client_begin()`, which sends the SQL statement `BEGIN`.
+   The server gives the session private working copies of its tables, which other sessions don't see, and keeps the originals as the snapshot for `ROLLBACK`;
+   `begin_write_disconnect` passes, and the transaction tests that would leave a transaction open on the shared connection by skipping at `dbCommit()` or `dbRollback()` are skipped by default until those steps.

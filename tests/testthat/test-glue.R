@@ -523,3 +523,22 @@ test_that("dbListFields() lists columns in order for all name forms", {
   on.exit()
   expect_error(dbListFields(con, "My Table"), "closed")
 })
+
+test_that("dbBegin() starts a transaction that others don't see", {
+  con <- dbConnect(Kazam(), dbname = "kazam-test-dbBegin")
+  other <- dbConnect(Kazam(), dbname = "kazam-test-dbBegin")
+  on.exit({
+    if (dbIsValid(con)) dbDisconnect(con)
+    dbRemoveTable(other, "t", fail_if_missing = FALSE)
+    dbDisconnect(other)
+  })
+  begun <- withVisible(dbBegin(con))
+  expect_identical(begun, list(value = TRUE, visible = FALSE))
+  dbWriteTable(con, "t", data.frame(a = 1L))
+  expect_true(dbExistsTable(con, "t"))
+  expect_false(dbExistsTable(other, "t"))
+  expect_error(dbBegin(con), "already active")
+  dbDisconnect(con)
+  expect_false(dbExistsTable(other, "t"))
+  expect_error(dbBegin(con), "closed")
+})

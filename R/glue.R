@@ -159,6 +159,15 @@ glue_client <- function(conn) {
   client
 }
 
+# Transactions ----------------------------------------------------------------
+
+# The server keeps track of the transaction, so glue keeps no state of its own:
+# whether one is active, and nesting errors, come from the server.
+glue_begin <- function(conn) {
+  kazam_client_begin(glue_client(conn))
+  invisible(TRUE)
+}
+
 # Results ---------------------------------------------------------------------
 
 # Sends a query or a statement and returns the state environment
