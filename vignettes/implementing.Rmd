@@ -336,3 +336,6 @@ and every later `dbBegin()` on that connection fails.
 30. [#169](https://github.com/r-dbi/RKazam/pull/169):
    implement `dbIsValid()` for Arrow results through the same `glue_result_is_valid()` as for data frame results, since both share the client statement in their state.
    `arrow_send_query_only_one_result_set` passes, so its default skip arg is gone.
+31. [#170](https://github.com/r-dbi/RKazam/pull/170):
+   implement `dbHasCompleted()` for Arrow results through the same `glue_has_completed()` as for data frame results.
+   `arrow_fetch_arrow_chunk_schema`, which fetches chunks until the result has completed, now runs; no skip args changed.
