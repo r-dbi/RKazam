@@ -53,13 +53,50 @@ glue_fresh_state <- function(object) {
   object
 }
 
+# Engines ---------------------------------------------------------------------
+
+# A connection talks to one of two engines, chosen by dbConnect(engine = ):
+# "kazam", the home-grown client and server in R/kazam-client.R
+# and R/kazam-server.R, or "duckdb", the client in R/duckdb.R,
+# which wraps the duckdb package behind the same API.
+
+# Calls the client verb `verb` of the connection's engine:
+# kazam_client_<verb>() or duckdb_client_<verb>(), with the same arguments.
+# `state` is the connection's state environment, which knows the engine.
+glue_call <- function(state, verb, ...) {
+  fun <- get(paste0(state$engine, "_client_", verb), mode = "function")
+  fun(...)
+}
+
+# The glue is moved to the duckdb engine one DBI method at a time.
+# A glue function whose verbs have not been converted yet calls this first.
+# For a duckdb connection, the test that called it is skipped,
+# as the stubs of the unimplemented methods did (see the vignette).
+# Outside of tests, a skip would escape try() and tryCatch(error = ),
+# so users get an ordinary error instead.
+# The connection's state tells the engine; a result passes its connection's.
+glue_skip_if_duckdb <- function(state, method) {
+  if (!identical(state$engine, "duckdb")) {
+    return(invisible())
+  }
+  if (requireNamespace("testthat", quietly = TRUE) && testthat::is_testing()) {
+    testthat::skip(paste0("Not yet converted to duckdb: ", method))
+  }
+  stop(
+    method,
+    ' is not yet supported for engine = "duckdb".',
+    call. = FALSE
+  )
+}
+
 # Connection ------------------------------------------------------------------
 
-# Opens a client connection to the database and keeps its handle
-# in a new state environment for the KazamConnection object.
-glue_connect <- function(dbname, bigint = "numeric") {
+# Opens a client connection to the database with the chosen engine
+# and keeps its handle in a new state environment for the KazamConnection object.
+glue_connect <- function(dbname, bigint = "numeric", engine = "kazam") {
   state <- glue_new_state()
-  state$client <- kazam_client_connect(dbname)
+  state$engine <- engine
+  state$client <- glue_call(state, "connect", dbname)
   # How to return 64-bit integers, see glue_column().
   state$bigint <- bigint
   state
@@ -69,7 +106,7 @@ glue_connect <- function(dbname, bigint = "numeric") {
 # A connection object created with a bare `new()` has no client handle at all.
 glue_connection_is_valid <- function(conn) {
   client <- conn@state$client
-  !is.null(client) && kazam_client_is_open(client)
+  !is.null(client) && glue_call(conn@state, "is_open", client)
 }
 
 # Closes the client connection and forgets the handle,
@@ -85,7 +122,7 @@ glue_disconnect <- function(conn) {
         call. = FALSE
       )
     }
-    kazam_client_disconnect(client)
+    glue_call(conn@state, "disconnect", client)
     conn@state$client <- NULL
   }
   invisible(conn)
@@ -97,6 +134,7 @@ glue_disconnect <- function(conn) {
 # so the components that do not apply are NA, as the DBI specification asks.
 # A password is never part of the result.
 glue_connection_info <- function(conn) {
+  glue_skip_if_duckdb(conn@state, "dbGetInfo()")
   client <- glue_client(conn)
   list(
     db.version = kazam_client_server_version(client),
@@ -110,6 +148,7 @@ glue_connection_info <- function(conn) {
 # The names of the tables that the connection sees, temporary ones included,
 # as a character vector (empty if there are none).
 glue_list_tables <- function(conn) {
+  glue_skip_if_duckdb(conn@state, "dbListTables()")
   kazam_client_tables(glue_client(conn))
 }
 
@@ -121,6 +160,7 @@ glue_list_tables <- function(conn) {
 # For the same reason, nothing lies below a prefix:
 # any prefix gives an empty result, once the connection is known to be open.
 glue_list_objects <- function(conn, prefix = NULL) {
+  glue_skip_if_duckdb(conn@state, "dbListObjects()")
   client <- glue_client(conn)
   if (is.null(prefix)) {
     tables <- kazam_client_tables(client)
@@ -142,6 +182,7 @@ glue_list_objects <- function(conn, prefix = NULL) {
 # DBI allows the name as a plain string, as SQL quoted by dbQuoteIdentifier(),
 # or as an Id; the server wants the plain name, so quoted names are unquoted.
 glue_exists_table <- function(conn, name) {
+  glue_skip_if_duckdb(conn@state, "dbExistsTable()")
   kazam_client_table_exists(glue_client(conn), glue_table_name(conn, name))
 }
 
@@ -149,6 +190,7 @@ glue_exists_table <- function(conn, name) {
 # The table name takes the same forms as in glue_exists_table();
 # a table that the connection does not see is an error from the server.
 glue_list_fields <- function(conn, name) {
+  glue_skip_if_duckdb(conn@state, "dbListFields()")
   client <- glue_client(conn)
   kazam_client_table_columns(client, glue_table_name(conn, name))$names
 }
@@ -189,18 +231,21 @@ glue_client <- function(conn) {
 # The server keeps track of the transaction, so glue keeps no state of its own:
 # whether one is active, and nesting errors, come from the server.
 glue_begin <- function(conn) {
+  glue_skip_if_duckdb(conn@state, "dbBegin()")
   kazam_client_begin(glue_client(conn))
   invisible(TRUE)
 }
 
 # Commits the transaction; without one, the server's error reaches the caller.
 glue_commit <- function(conn) {
+  glue_skip_if_duckdb(conn@state, "dbCommit()")
   kazam_client_commit(glue_client(conn))
   invisible(TRUE)
 }
 
 # Rolls the transaction back; without one, the server's error reaches the caller.
 glue_rollback <- function(conn) {
+  glue_skip_if_duckdb(conn@state, "dbRollback()")
   kazam_client_rollback(glue_client(conn))
   invisible(TRUE)
 }
@@ -216,6 +261,7 @@ glue_rollback <- function(conn) {
 # Without `params`, a statement with placeholders waits for values from dbBind().
 # A statement that fails to execute is finalized, so that the server forgets it.
 glue_send_query <- function(conn, statement, params = NULL) {
+  glue_skip_if_duckdb(conn@state, "dbSendQuery()")
   client <- glue_client(conn)
   stmt <- kazam_client_prepare(client, statement)
   if (!is.null(params) || kazam_client_n_params(stmt) == 0) {
@@ -251,6 +297,7 @@ glue_send_query <- function(conn, statement, params = NULL) {
 # so that dbFetch() returns the rows for these values.
 # Binding again starts over, also if not all rows have been fetched.
 glue_bind <- function(res, params) {
+  glue_skip_if_duckdb(res@connection@state, "dbBind()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -267,6 +314,7 @@ glue_bind <- function(res, params) {
 # Every column of an Arrow stream has a name: for positional placeholders
 # DBI asks for empty names, other names are an error, as in dbBind().
 glue_bind_arrow <- function(res, params) {
+  glue_skip_if_duckdb(res@connection@state, "dbBindArrow()")
   glue_require_nanoarrow()
   stream <- nanoarrow::as_nanoarrow_array_stream(params)
   schema <- stream$get_schema()
@@ -388,6 +436,7 @@ glue_param <- function(x) {
 # the glue turns each one into the R type that DBI asks for,
 # see glue_column() below.
 glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
+  glue_skip_if_duckdb(res@connection@state, "dbFetch()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -423,6 +472,7 @@ glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
 # (nanoarrow), for dbFetchArrow(): a stream of one array,
 # see glue_arrow_array().
 glue_fetch_arrow <- function(res) {
+  glue_skip_if_duckdb(res@connection@state, "dbFetchArrow()")
   array <- glue_arrow_array(res, -1)
   nanoarrow::basic_array_stream(list(array), validate = FALSE)
 }
@@ -435,6 +485,7 @@ glue_fetch_arrow <- function(res) {
 # Once all rows have been fetched, the chunk has zero rows,
 # but still the columns and types of the result.
 glue_fetch_arrow_chunk <- function(res, n = glue_arrow_chunk_size) {
+  glue_skip_if_duckdb(res@connection@state, "dbFetchArrowChunk()")
   glue_arrow_array(res, n)
 }
 
@@ -554,6 +605,7 @@ glue_bigint <- function(x, bigint) {
 # Whether all rows of a result have been fetched.
 # Like dbFetch(), this needs a result that has not been cleared.
 glue_has_completed <- function(res) {
+  glue_skip_if_duckdb(res@connection@state, "dbHasCompleted()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -565,6 +617,7 @@ glue_has_completed <- function(res) {
 # which the client handle keeps track of.
 # A cleared result has no handle any more, so this fails, as the DBI spec asks.
 glue_row_count <- function(res) {
+  glue_skip_if_duckdb(res@connection@state, "dbGetRowCount()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -576,6 +629,7 @@ glue_row_count <- function(res) {
 # as the client handle reports it: zero for a query.
 # A cleared result has no handle any more, so this fails, as the DBI spec asks.
 glue_rows_affected <- function(res) {
+  glue_skip_if_duckdb(res@connection@state, "dbGetRowsAffected()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -586,6 +640,7 @@ glue_rows_affected <- function(res) {
 # The statement of a result is the SQL text its client statement handle was prepared from.
 # A cleared result has no handle any more, so this fails, as the DBI spec asks.
 glue_get_statement <- function(res) {
+  glue_skip_if_duckdb(res@connection@state, "dbGetStatement()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -614,6 +669,7 @@ glue_result_info <- function(res) {
 # see glue_column() and the table below.
 # Like dbFetch(), this needs a result that has not been cleared.
 glue_column_info <- function(res) {
+  glue_skip_if_duckdb(res@connection@state, "dbColumnInfo()")
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -666,6 +722,7 @@ glue_column_class <- function(type, bigint = "numeric") {
 # it has not been cleared, and its connection has not been closed.
 # Like dbIsValid() for connections, this never fails.
 glue_result_is_valid <- function(res) {
+  glue_skip_if_duckdb(res@connection@state, "dbIsValid()")
   stmt <- res@state$statement
   !is.null(stmt) && kazam_client_statement_is_open(stmt)
 }
@@ -684,6 +741,7 @@ glue_close_result_of <- function(conn) {
 # so that the next query does not warn about it.
 # Clearing twice is harmless but suspicious, so DBI asks for a warning.
 glue_clear_result <- function(res) {
+  glue_skip_if_duckdb(res@connection@state, "dbClearResult()")
   conn_state <- res@connection@state
   if (identical(conn_state$result, res@state)) {
     conn_state$result <- NULL
@@ -708,6 +766,17 @@ glue_finalize_result <- function(state) {
 }
 
 # Data types ------------------------------------------------------------------
+
+# The SQL type of an R object for a connection.
+# The Kazam types do not depend on the connection,
+# so a Kazam connection answers like the driver does, see glue_data_type().
+# This touches no client handle, but the types belong to the engine:
+# a duckdb connection should answer with duckdb's types,
+# so this skips on purpose until it is converted like the other methods.
+glue_connection_data_type <- function(conn, obj) {
+  glue_skip_if_duckdb(conn@state, "dbDataType()")
+  glue_data_type(obj)
+}
 
 # Maps an R object to the name of a Kazam SQL type.
 # The server defines the vocabulary of type names (see kazam_server_types),

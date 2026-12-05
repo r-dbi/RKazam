@@ -1,3 +1,4 @@
-if (requireNamespace("DBItest", quietly = TRUE) && identical(Sys.getenv("NOT_CRAN"), "true") && utils::packageVersion("DBItest") >= "1.7.2") {
+if (dbitest_enabled()) {
+  make_kazam_context()
   DBItest::test_all()
 }

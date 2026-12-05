@@ -9,10 +9,16 @@
 #'   `"integer"`, which gives `NA` without a warning for values
 #'   beyond the 32-bit range, as the DBI specification asks;
 #'   `"integer64"` (needs the bit64 package); or `"character"`.
+#' @param engine The engine that runs the queries:
+#'   `"kazam"` (the default), the home-grown Kazam client and server,
+#'   or `"duckdb"`, which wraps the duckdb package behind the same client API
+#'   (needs the duckdb package).
+#'   Not all DBI methods support `"duckdb"` yet.
 #' @usage NULL
 dbConnect_KazamDriver <- function(
     drv, dbname = ":memory:", ...,
-    bigint = c("numeric", "integer", "integer64", "character")) {
+    bigint = c("numeric", "integer", "integer64", "character"),
+    engine = c("kazam", "duckdb")) {
   if (!is.character(dbname) || length(dbname) != 1 || is.na(dbname)) {
     stop("`dbname` must be a single string.", call. = FALSE)
   }
@@ -36,7 +42,27 @@ dbConnect_KazamDriver <- function(
   if (bigint == "integer64" && !requireNamespace("bit64", quietly = TRUE)) {
     stop("`bigint = \"integer64\"` needs the bit64 package.", call. = FALSE)
   }
-  KazamConnection(dbname, glue_connect(dbname, bigint))
+  engine_choices <- eval(formals()$engine)
+  if (identical(engine, engine_choices)) {
+    engine <- engine_choices[[1]]
+  }
+  if (
+    !is.character(engine) ||
+      length(engine) != 1 ||
+      is.na(engine) ||
+      !(engine %in% engine_choices)
+  ) {
+    stop(
+      "`engine` must be one of ",
+      paste0('"', engine_choices, '"', collapse = ", "),
+      ".",
+      call. = FALSE
+    )
+  }
+  if (engine == "duckdb" && !requireNamespace("duckdb", quietly = TRUE)) {
+    stop("`engine = \"duckdb\"` needs the duckdb package.", call. = FALSE)
+  }
+  KazamConnection(dbname, glue_connect(dbname, bigint, engine))
 }
 #' @rdname DBI
 #' @export

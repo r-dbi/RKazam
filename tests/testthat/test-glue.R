@@ -924,3 +924,71 @@ test_that("dbBindArrow() binds 64-bit integers as BIGINT", {
   )
   DBI::dbClearResult(res)
 })
+test_that("dbConnect() chooses the engine, Kazam by default", {
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  expect_identical(con@state$engine, "kazam")
+
+  expect_error(
+    DBI::dbConnect(Kazam(), engine = "sqlite"),
+    "`engine` must be one of"
+  )
+  expect_error(DBI::dbConnect(Kazam(), engine = NA_character_), "`engine`")
+  expect_error(
+    DBI::dbConnect(Kazam(), engine = c("kazam", "kazam")),
+    "`engine`"
+  )
+})
+
+test_that("the duckdb engine connects, validates, and disconnects through duckdb_client_*()", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb")
+  expect_identical(con@state$engine, "duckdb")
+  expect_s3_class(con@state$client, "duckdb_client_connection")
+  expect_true(DBI::dbIsValid(con))
+  expect_false(DBI::dbIsValid(unserialize(serialize(con, NULL))))
+
+  client <- con@state$client
+  DBI::dbDisconnect(con)
+  expect_null(con@state$client)
+  expect_false(duckdb_client_is_open(client))
+  expect_false(DBI::dbIsValid(con))
+  expect_warning(DBI::dbDisconnect(con), "already closed")
+})
+
+test_that("glue functions not yet converted skip for the duckdb engine", {
+  kazam <- glue_new_state()
+  kazam$engine <- "kazam"
+  expect_silent(glue_skip_if_duckdb(kazam, "dbX()"))
+  expect_silent(glue_skip_if_duckdb(glue_new_state(), "dbX()"))
+
+  duckdb <- glue_new_state()
+  duckdb$engine <- "duckdb"
+  expect_condition(
+    glue_skip_if_duckdb(duckdb, "dbX()"),
+    "Not yet converted to duckdb: dbX()",
+    class = "skip"
+  )
+})
+
+test_that("outside of tests, not yet converted glue functions are an error", {
+  old <- Sys.getenv("TESTTHAT")
+  Sys.setenv(TESTTHAT = "false")
+  on.exit(Sys.setenv(TESTTHAT = old))
+  expect_false(testthat::is_testing())
+
+  duckdb <- glue_new_state()
+  duckdb$engine <- "duckdb"
+  # An ordinary error, which try() and tryCatch(error = ) catch.
+  caught <- tryCatch(
+    glue_skip_if_duckdb(duckdb, "dbX()"),
+    error = function(e) conditionMessage(e)
+  )
+  expect_identical(caught, 'dbX() is not yet supported for engine = "duckdb".')
+})
+
+test_that("glue_call() dispatches to the client of the engine", {
+  state <- glue_new_state()
+  state$engine <- "kazam"
+  expect_identical(glue_call(state, "version"), kazam_client_version())
+})
