@@ -329,3 +329,7 @@ and every later `dbBegin()` on that connection fails.
    implement `dbFetchArrow()` through `glue_fetch_arrow()`, which fetches a data frame with the existing client fetch and converts it with nanoarrow (suggested, like in DBI), with the Arrow type of each column taken from its Kazam type: BIGINT becomes a 64-bit integer whatever the `bigint` setting, TIME keeps microseconds.
    DBI's defaults for `dbGetQueryArrow()` and the Arrow table methods now work;
    `arrow_send_query_trivial` passes, two tests that now skip at later Arrow stubs with an open result and two timestamp round-trips that hit a nanoarrow precision warning are skipped by default.
+29. [#168](https://github.com/r-dbi/RKazam/pull/168):
+   implement `dbFetchArrowChunk()` through `glue_fetch_arrow_chunk()`, which fetches up to 1000 rows with one client fetch and converts them with the same `glue_arrow_array()` as `dbFetchArrow()`,
+   so that every chunk, also the empty one after the last row, has the schema of the result.
+   No skip args changed.

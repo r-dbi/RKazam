@@ -355,15 +355,38 @@ glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
 }
 
 # Fetches all remaining rows of a result as an Arrow array stream
-# (nanoarrow), for dbFetchArrow().
+# (nanoarrow), for dbFetchArrow(): a stream of one array,
+# see glue_arrow_array().
+glue_fetch_arrow <- function(res) {
+  array <- glue_arrow_array(res, -1)
+  nanoarrow::basic_array_stream(list(array), validate = FALSE)
+}
+
+# Fetches the next chunk of rows of a result as one Arrow array (nanoarrow),
+# for dbFetchArrowChunk().
+# DBI leaves the size of a chunk to the implementation:
+# Kazam asks the client for up to `n` rows, as a client library
+# fetches a batch of rows per round trip.
+# Once all rows have been fetched, the chunk has zero rows,
+# but still the columns and types of the result.
+glue_fetch_arrow_chunk <- function(res, n = glue_arrow_chunk_size) {
+  glue_arrow_array(res, n)
+}
+
+# The number of rows in a chunk of dbFetchArrowChunk().
+glue_arrow_chunk_size <- 1000L
+
+# Fetches the next `n` rows of a result (all with `n = -1`)
+# as an Arrow struct array with one child per column.
 # The client has only one way to fetch rows, so the glue fetches a data frame
 # and lets nanoarrow convert it, as DBI's default methods for Arrow do.
 # The Arrow type of each column comes from its Kazam type, not from the data:
 # a BLOB column without any non-NULL value would otherwise look like
 # a list of logicals.
-glue_fetch_arrow <- function(res) {
+# So every chunk of a result has the same schema, even an empty chunk.
+glue_arrow_array <- function(res, n) {
   glue_require_nanoarrow()
-  data <- glue_fetch(res, -1, bigint = "numeric")
+  data <- glue_fetch(res, n, bigint = "numeric")
   types <- kazam_client_columns(res@state$statement)$types
   # BIGINT is stored as a double, which may lie outside the range of a
   # 64-bit integer: nanoarrow would wrap it around, NA is honest.
@@ -374,11 +397,10 @@ glue_fetch_arrow <- function(res) {
   })
   fields <- lapply(types, glue_arrow_type)
   names(fields) <- names(data)
-  array <- nanoarrow::as_nanoarrow_array(
+  nanoarrow::as_nanoarrow_array(
     data,
     schema = nanoarrow::na_struct(fields)
   )
-  nanoarrow::basic_array_stream(list(array), validate = FALSE)
 }
 
 # Maps a Kazam type to an Arrow type.

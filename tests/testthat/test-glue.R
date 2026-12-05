@@ -690,3 +690,30 @@ test_that("dbFetchArrow() turns BIGINT values outside the int64 range into NA", 
   out <- suppressWarnings(as.data.frame(stream)$i)
   expect_equal(as.numeric(out), c(1, -2^63, NA, NA))
 })
+
+test_that("dbFetchArrowChunk() returns the next chunk as an Arrow array", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(
+    con,
+    "SELECT 1 AS a, CAST(2 AS BIGINT) AS b UNION ALL SELECT 3, 4 UNION ALL SELECT 5, 6"
+  )
+  formats <- function(array) {
+    schema <- nanoarrow::infer_nanoarrow_schema(array)
+    vapply(schema$children, function(x) x$format, character(1))
+  }
+  # A small chunk size, to see several chunks with the same schema.
+  chunk <- glue_fetch_arrow_chunk(res, 2)
+  expect_s3_class(chunk, "nanoarrow_array")
+  expect_identical(as.data.frame(chunk)$a, c(1L, 3L))
+  expect_identical(formats(chunk), c(a = "i", b = "l"))
+  chunk <- glue_fetch_arrow_chunk(res, 2)
+  expect_identical(as.data.frame(chunk)$a, 5L)
+  # After the last row: zero rows, same schema.
+  chunk <- DBI::dbFetchArrowChunk(res)
+  expect_identical(dim(as.data.frame(chunk)), c(0L, 2L))
+  expect_identical(formats(chunk), c(a = "i", b = "l"))
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbFetchArrowChunk(res), "cleared")
+})
