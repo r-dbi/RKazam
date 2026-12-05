@@ -82,6 +82,25 @@ glue_disconnect <- function(conn) {
   invisible(conn)
 }
 
+# DBI asks for the version of the server and for the coordinates of the connection.
+# The client asks the server for its version and knows what it connected to.
+# Kazam runs inside the R process, without users or a network,
+# so the components that do not apply are NA, as the DBI specification asks.
+# A password is never part of the result.
+glue_connection_info <- function(conn) {
+  client <- conn@state$client
+  if (is.null(client)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  list(
+    db.version = kazam_client_server_version(client),
+    dbname = client$dbname,
+    username = NA_character_,
+    host = NA_character_,
+    port = NA_character_
+  )
+}
+
 # Data types ------------------------------------------------------------------
 
 # Maps an R object to the name of a Kazam SQL type.

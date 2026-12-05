@@ -7,6 +7,12 @@
 # The server knows nothing about DBI or about the client's internals.
 # All functions are prefixed with kazam_server_.
 
+# Version ----------------------------------------------------------------------
+
+# The version of the server, reported to clients on request.
+# It is versioned independently of the client and of the R package.
+kazam_server_version <- "0.0.1"
+
 # Types ------------------------------------------------------------------------
 
 # The data types of the Kazam SQL dialect, the one place that defines them.
@@ -124,7 +130,8 @@ kazam_server_close_session <- function(session) {
 
 # The single entry point of the server.
 # `session` is the id of the session that sends the request;
-# requests that do not depend on a session, such as "types" and "open_session",
+# requests that do not depend on a session,
+# such as "types", "server_version", and "open_session",
 # accept NULL.
 # Every reply carries `ok`, and an error reply also carries `message`,
 # so that the client decides how to report errors.
@@ -132,6 +139,7 @@ kazam_server_request <- function(session, request) {
   switch(
     request$op,
     types = list(ok = TRUE, types = names(kazam_server_types)),
+    server_version = list(ok = TRUE, version = kazam_server_version),
     open_session = kazam_server_open_session(request$dbname),
     session_status = kazam_server_session_status(session),
     close_session = kazam_server_close_session(session),

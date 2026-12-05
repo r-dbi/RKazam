@@ -207,3 +207,8 @@ Fix the first failure in a run before looking at the others.
    The client releases its socket and sends the new `close_session` request;
    the server removes the session, and with it a private `":memory:"` database, while a named database stays registered like a file on disk.
    DBItest's `can_disconnect`, `disconnect_closed_connection`, `disconnect_invalid_connection`, and `is_valid_connection` now pass and their skip args are removed.
+9. [#148](https://github.com/r-dbi/RKazam/pull/148):
+   implement `dbGetInfo()` for the connection through `glue_connection_info()`,
+   which asks the client for the server version with the new `kazam_client_server_version()` and the server's new `server_version` request,
+   and takes the database name from the client handle; `username`, `host`, and `port` do not apply in process and are `NA`.
+   DBItest's `get_info_connection` now runs and passes; no skip args change.

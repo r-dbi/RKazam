@@ -83,3 +83,9 @@ test_that("a named database outlives its sessions", {
     database
   )
 })
+
+test_that("the server reports its version", {
+  reply <- kazam_server_request(NULL, list(op = "server_version"))
+  expect_true(reply$ok)
+  expect_identical(reply$version, kazam_server_version)
+})
