@@ -115,3 +115,60 @@ kazam_client_disconnect <- function(con) {
 kazam_client_server_version <- function(con) {
   kazam_client_request(con$session, list(op = "server_version"))$version
 }
+
+# Statements -------------------------------------------------------------------
+
+# Like PQprepare() in libpq or sqlite3_prepare_v2() in SQLite,
+# preparing sends the SQL to the server, which parses it and keeps it.
+# The statement handle remembers the server's id for the statement,
+# and how many placeholders the SQL has, so that values can be bound
+# before executing.
+# Like the connection handle, it is an environment,
+# so that finalizing it is seen by everyone who holds it.
+kazam_client_prepare <- function(con, sql) {
+  if (!kazam_client_owns(con)) {
+    stop("The connection is closed.", call. = FALSE)
+  }
+  reply <- kazam_client_request(con$session, list(op = "prepare", sql = sql))
+  stmt <- new.env(parent = emptyenv())
+  stmt$connection <- con
+  stmt$sql <- sql
+  stmt$id <- reply$statement
+  stmt$n_params <- reply$n_params
+  stmt$columns <- NULL
+  class(stmt) <- "kazam_statement"
+  stmt
+}
+
+# Like sqlite3_bind_parameter_count() in SQLite.
+kazam_client_n_params <- function(stmt) {
+  stmt$n_params
+}
+
+# Like PQexecPrepared() in libpq or the first sqlite3_step() in SQLite,
+# executing runs the statement on the server.
+# The server keeps the rows and sends only a description of the columns,
+# their names and types; the rows are fetched later, in chunks.
+kazam_client_execute <- function(stmt) {
+  reply <- kazam_client_request(
+    stmt$connection$session,
+    list(op = "execute", statement = stmt$id)
+  )
+  stmt$columns <- reply$columns
+  invisible(stmt)
+}
+
+# Like PQclear() in libpq or sqlite3_finalize() in SQLite,
+# finalizing tells the server to forget the statement and its result.
+# The handle can no longer be used afterwards, and finalizing it again,
+# or after the connection has been closed, does nothing.
+kazam_client_finalize <- function(stmt) {
+  if (!is.null(stmt$id) && kazam_client_is_open(stmt$connection)) {
+    kazam_client_request(
+      stmt$connection$session,
+      list(op = "finalize", statement = stmt$id)
+    )
+  }
+  stmt$id <- NULL
+  invisible(stmt)
+}
