@@ -359,3 +359,6 @@ and every later `dbBegin()` on that connection fails.
    implement `dbListObjects()` through `glue_list_objects()`, which wraps the table names from `kazam_client_tables()` in `Id(table = ...)` objects;
    Kazam has no schemas, so no object is a prefix, and a prefix gives an empty result.
    This was the last method backed by new client or server code; no skip args changed.
+38. [#177](https://github.com/r-dbi/RKazam/pull/177):
+   implement `dbGetInfo()` for Arrow results through `glue_result_info()`, which returns the same fields as DBI's default method for ordinary results, from the glue functions behind `dbGetStatement()`, `dbGetRowCount()`, `dbGetRowsAffected()`, and `dbHasCompleted()`.
+   This completes the home-grown back end: no stub skips anymore, only the documented `default_skip` entries and skips inside DBItest itself; no skip args changed.
