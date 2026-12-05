@@ -85,6 +85,7 @@ Collate:
     'dbSendStatement_Connection_character.R'
     'dbWriteTable_Connection_character_data.frame.R'
     'glue.R'
+    'kazam-client.R'
     'show_Connection.R'
     'show_Driver.R'
     'show_Result.R'
