@@ -37,9 +37,6 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # dbAppendTableArrow() and when the table is read back
     "arrow_write_table_arrow_roundtrip_timestamp_extended",
     "arrow_append_table_arrow_roundtrip_timestamp_extended",
-    # TODO: Remove when dbBind(ResultArrow) is implemented:
-    # the test skips there, and its clean-up warns about the open result
-    "arrow_send_query_schema_stable",
     NULL
   )
 )
