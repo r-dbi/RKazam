@@ -195,3 +195,9 @@ Fix the first failure in a run before looking at the others.
    The glue creates the connection's state environment through `glue_connect()` and keeps a client handle from `kazam_client_connect()` in it;
    the server opens a session on a database from its registry, shared by name, or private for `":memory:"`.
    DBItest's connection tests passed before; no skip args change.
+7. [#146](https://github.com/r-dbi/RKazam/pull/146):
+   implement `dbIsValid()` for the connection through `glue_connection_is_valid()`, which asks the client whether its handle is open.
+   The client recognizes only the handles that this process opened, so a restored copy is invalid,
+   and asks the server with the new `session_status` request whether the session is still alive.
+   DBItest's `is_valid_stale_connection` now passes and its skip arg is removed;
+   `is_valid_connection` stays skipped until `dbDisconnect()` closes the session.

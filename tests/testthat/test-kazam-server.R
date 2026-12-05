@@ -27,3 +27,15 @@ test_that("each in-memory session gets a private database", {
   session2 <- get(id2, envir = kazam_server_sessions)
   expect_false(identical(session1$database, session2$database))
 })
+
+test_that("the server reports whether a session is open", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+  expect_true(kazam_server_request(id, list(op = "session_status"))$open)
+  expect_false(
+    kazam_server_request("session-none", list(op = "session_status"))$open
+  )
+  expect_false(kazam_server_request(NULL, list(op = "session_status"))$open)
+})
