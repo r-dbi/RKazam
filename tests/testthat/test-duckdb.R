@@ -531,6 +531,37 @@ test_that("dbGetStatement() on a duckdb result returns the SQL until cleared", {
   expect_error(DBI::dbGetStatement(res), "cleared")
 })
 
+test_that("dbColumnInfo() on a duckdb result names the classes dbFetch() returns", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(Kazam(), engine = "duckdb", bigint = "character")
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQuery(
+    con,
+    paste(
+      "SELECT TRUE AS b, 1 AS i, 1.5 AS d, 'x' AS s,",
+      "CAST('2020-01-01' AS DATE) AS dt, CAST('12:00:00' AS TIME) AS t,",
+      "CAST('2020-01-01 12:00:00' AS TIMESTAMP) AS ts, CAST(1 AS BIGINT) AS bi"
+    )
+  )
+  info <- DBI::dbColumnInfo(res)
+  expect_identical(names(info), c("name", "type"))
+  expect_identical(info$name, c("b", "i", "d", "s", "dt", "t", "ts", "bi"))
+  data <- DBI::dbFetch(res)
+  expect_identical(
+    info$type,
+    unname(vapply(data, function(x) class(x)[[1]], ""))
+  )
+  # The bigint setting of the connection decides the class of BIGINT.
+  expect_identical(info$type[[8]], "character")
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbColumnInfo(res), "cleared")
+
+  # A statement has no columns.
+  res <- DBI::dbSendStatement(con, "CREATE TEMPORARY TABLE t (a INTEGER)")
+  expect_identical(nrow(DBI::dbColumnInfo(res)), 0L)
+  DBI::dbClearResult(res)
+})
+
 test_that("duckdb_client_column_value() turns factors into strings", {
   expect_identical(duckdb_client_column_value("VARCHAR", factor("a")), "a")
   expect_identical(duckdb_client_column_value("INTEGER", 1L), 1L)
