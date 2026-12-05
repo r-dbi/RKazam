@@ -433,6 +433,46 @@ test_that("a column of NULLs is reported as BOOLEAN", {
   expect_identical(reply$columns$types, "BOOLEAN")
   kazam_server_request(id, list(op = "close_session"))
 })
+
+test_that("fetching sends rows in chunks and advances the cursor", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+  statement <- kazam_server_request(
+    id,
+    list(
+      op = "prepare",
+      sql = "SELECT 1 AS a UNION ALL SELECT 2 UNION ALL SELECT 3"
+    )
+  )$statement
+  fetch <- function(n) {
+    kazam_server_request(id, list(op = "fetch", statement = statement, n = n))
+  }
+  reply <- fetch(1)
+  expect_false(reply$ok)
+  expect_match(reply$message, "not been executed")
+
+  kazam_server_request(id, list(op = "execute", statement = statement))
+  reply <- fetch(2)
+  expect_identical(reply$columns, list(c(1L, 2L)))
+  expect_identical(reply$nrow, 2L)
+  expect_false(reply$completed)
+
+  reply <- fetch(-1)
+  expect_identical(reply$columns, list(3L))
+  expect_true(reply$completed)
+
+  # After the last row, fetching gives zero rows of the same types.
+  reply <- fetch(5)
+  expect_identical(reply$columns, list(integer()))
+  expect_identical(reply$nrow, 0L)
+
+  reply <- fetch(NA)
+  expect_false(reply$ok)
+  kazam_server_request(id, list(op = "close_session"))
+})
+
 test_that("ORDER BY sorts text by bytes, whatever the locale", {
   old <- Sys.getlocale("LC_COLLATE")
   on.exit(Sys.setlocale("LC_COLLATE", old))
