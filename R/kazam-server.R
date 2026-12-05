@@ -36,6 +36,11 @@ kazam_server_types <- list(
 # and all connections that open the same name share the same database.
 # The special name ":memory:" gives each connection a private database
 # that is not registered, as in SQLite and duckdb.
+# A named database stays in the registry after its last session has closed,
+# for as long as the R process runs, just as a file stays on disk:
+# a later connection to the same name finds the tables it left.
+# A private ":memory:" database is held only by its session,
+# so it goes away when the session is closed.
 kazam_server_databases <- new.env(parent = emptyenv())
 
 # A database is an environment that will hold its tables,
@@ -67,6 +72,15 @@ kazam_server_counter <- new.env(parent = emptyenv())
 kazam_server_counter$last <- 0
 
 kazam_server_open_session <- function(dbname) {
+  # The server checks its input itself instead of trusting the client,
+  # and answers a bad request with an error reply rather than failing.
+  if (!is.character(dbname) || length(dbname) != 1 || is.na(dbname)) {
+    return(list(
+      ok = FALSE,
+      message = "The database name must be a single string."
+    ))
+  }
+
   kazam_server_counter$last <- kazam_server_counter$last + 1
   id <- paste0("session-", kazam_server_counter$last)
 
@@ -84,10 +98,26 @@ kazam_server_open_session <- function(dbname) {
 # A session that the server never opened, or has closed, is not open.
 # The reply is not an error either way: asking is always allowed.
 kazam_server_session_status <- function(session) {
+  # An empty id is checked first, because exists("") is an error in R.
   open <- is.character(session) &&
     length(session) == 1 &&
+    !is.na(session) &&
+    nzchar(session) &&
     exists(session, envir = kazam_server_sessions, inherits = FALSE)
   list(ok = TRUE, open = open)
+}
+
+# Ends a session, the server side of disconnecting.
+# Removing the session from the registry is all it takes:
+# its temporary tables, and a private ":memory:" database,
+# are referenced only by the session and are freed with it.
+# Closing a session that is not open is not an error,
+# so that a client can always clean up.
+kazam_server_close_session <- function(session) {
+  if (kazam_server_session_status(session)$open) {
+    rm(list = session, envir = kazam_server_sessions)
+  }
+  list(ok = TRUE)
 }
 
 # Wire protocol ----------------------------------------------------------------
@@ -104,6 +134,7 @@ kazam_server_request <- function(session, request) {
     types = list(ok = TRUE, types = names(kazam_server_types)),
     open_session = kazam_server_open_session(request$dbname),
     session_status = kazam_server_session_status(session),
+    close_session = kazam_server_close_session(session),
     list(ok = FALSE, message = paste0("Unknown request: ", request$op))
   )
 }

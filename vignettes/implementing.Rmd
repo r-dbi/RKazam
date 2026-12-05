@@ -65,7 +65,8 @@ where the DBI package talks to a client library, and the client library talks to
    and talk to the server only through one narrow "wire" function that sends a request and returns a reply, both plain lists,
    just like a network protocol.
 4. **Server** (`R/kazam-server.R`, since step 4):
-   the "database server", with a registry of databases shared by name across connections,
+   the "database server", with a registry of databases shared by name across connections
+   that outlive them like files,
    sessions with temporary tables and transactions,
    a tokenizer, parser, and evaluator for SQL,
    and the storage of tables as typed columns.
@@ -201,3 +202,8 @@ Fix the first failure in a run before looking at the others.
    and asks the server with the new `session_status` request whether the session is still alive.
    DBItest's `is_valid_stale_connection` now passes and its skip arg is removed;
    `is_valid_connection` stays skipped until `dbDisconnect()` closes the session.
+8. [#147](https://github.com/r-dbi/RKazam/pull/147):
+   implement `dbDisconnect()` through `glue_disconnect()`, which closes the client handle with `kazam_client_disconnect()` and forgets it.
+   The client releases its socket and sends the new `close_session` request;
+   the server removes the session, and with it a private `":memory:"` database, while a named database stays registered like a file on disk.
+   DBItest's `can_disconnect`, `disconnect_closed_connection`, `disconnect_invalid_connection`, and `is_valid_connection` now pass and their skip args are removed.
