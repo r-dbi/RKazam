@@ -460,6 +460,16 @@ duckdb_client_row_count <- function(stmt) {
   stmt$row_count
 }
 
+# Like kazam_client_rows_affected(), reports how many rows executing the statement changed:
+# duckdb_client_execute() stores what duckdb reported then,
+# zero for a query, NA before the statement has been executed.
+duckdb_client_rows_affected <- function(stmt) {
+  if (is.null(stmt$result)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  stmt$rows_affected
+}
+
 # Like kazam_client_statement_is_open(), tells whether a statement handle
 # can still be used: it has not been finalized, and its connection is open.
 # duckdb invalidates its results when the connection closes, so checking the

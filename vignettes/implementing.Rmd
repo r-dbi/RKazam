@@ -445,3 +445,6 @@ since then, only the few tests that skip at a result method converted later leak
 49. [#188](https://github.com/r-dbi/RKazam/pull/188):
    convert `dbGetRowCount()` for data frame and Arrow results: `glue_row_count()` asks the engine's client through `glue_call()`, and the new `duckdb_client_row_count()` returns the count of fetched rows that `duckdb_client_fetch()` keeps, like the Kazam client.
    No skip args changed.
+50. [#189](https://github.com/r-dbi/RKazam/pull/189):
+   convert `dbGetRowsAffected()` for data frame and Arrow results: `glue_rows_affected()` asks the engine's client through `glue_call()`, and the new `duckdb_client_rows_affected()` returns the number of changed rows that `duckdb_client_execute()` stored, like the Kazam client.
+   Removed the TODO skip args for the four `*_immediate` and `*_trivial` tests that left a result open; `table_visible_in_other_connection` and `begin_write_disconnect` now skip at `dbBind()` instead, so their entries wait for that step.
