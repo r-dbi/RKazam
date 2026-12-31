@@ -116,6 +116,13 @@ kazam_client_server_version <- function(con) {
   kazam_client_request(con$session, list(op = "server_version"))$version
 }
 
+# Like PQdb() in libpq, reports the name of the database
+# that a connection was opened for.
+# The handle remembers it, so no round trip to the server is needed.
+kazam_client_dbname <- function(con) {
+  con$dbname
+}
+
 # Statements -------------------------------------------------------------------
 
 # Like PQprepare() in libpq or sqlite3_prepare_v2() in SQLite,
@@ -194,6 +201,21 @@ kazam_client_fetch <- function(stmt, n) {
     columns = reply$columns,
     nrow = reply$nrow
   )
+}
+
+# Like ungetc() in C, undoes the last fetch, which delivered `n` rows:
+# the server moves its cursor back, and the next fetch gets the rows again.
+kazam_client_unfetch <- function(stmt, n) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  kazam_client_request(
+    stmt$connection$session,
+    list(op = "move_back", statement = stmt$id, n = n)
+  )
+  stmt$completed <- FALSE
+  stmt$row_count <- stmt$row_count - as.integer(n)
+  invisible(stmt)
 }
 
 # Like SQLITE_DONE from sqlite3_step() in SQLite,
