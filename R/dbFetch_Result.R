@@ -2,15 +2,21 @@
 #' @inheritParams DBI::dbFetch
 #' @usage NULL
 dbFetch_KazamResult <- function(res, n = -1, ...) {
-  #
-  # FOR IMPLEMENTERS:
-  #
-  # If you are interfacing against a native database library,
-  # consider copying and adapting Db*.cpp and Db*.h from r-dbi/RPostgres.
-  # These classes help growing a data frame whose number of rows may be unknown at the beginning.
-  # Similar code is in r-dbi/odbc.
-  #
-  testthat::skip("Not yet implemented: dbFetch(Result)")
+  # DBI allows NA, which leaves the number of rows to the back end:
+  # Kazam then returns all remaining rows.
+  if (is.atomic(n) && length(n) == 1 && is.na(n)) {
+    n <- -1
+  }
+  # Otherwise, a whole number of rows, or -1 or Inf for all rows.
+  if (
+    !is.numeric(n) ||
+      length(n) != 1 ||
+      n < -1 ||
+      (is.finite(n) && n != trunc(n))
+  ) {
+    stop("`n` must be a whole number, -1, Inf, or NA.", call. = FALSE)
+  }
+  glue_fetch(res, n)
 }
 #' @rdname DBI
 #' @export
