@@ -53,6 +53,12 @@ glue_fresh_state <- function(object) {
   object
 }
 
+# Whether bit64 is installed: it holds 64-bit integers exactly, but is only suggested.
+# A function of its own, so that tests can pretend that it is missing.
+glue_has_bit64 <- function() {
+  requireNamespace("bit64", quietly = TRUE)
+}
+
 # Connection ------------------------------------------------------------------
 
 # Opens a client connection to the database and keeps its handle
@@ -78,15 +84,18 @@ glue_connection_is_valid <- function(conn) {
 glue_disconnect <- function(conn) {
   client <- conn@state$client
   if (!is.null(client)) {
+    had_open_result <- glue_close_result_of(conn)
+    kazam_client_disconnect(client)
+    conn@state$client <- NULL
     # DBI asks for a warning if a result is still open, as a hint to clear it.
-    if (glue_close_result_of(conn)) {
+    # It comes last, because `options(warn = 2)` turns it into an error,
+    # which must not keep the connection open.
+    if (had_open_result) {
       warning(
         "There is an open result set, which is now closed.",
         call. = FALSE
       )
     }
-    kazam_client_disconnect(client)
-    conn@state$client <- NULL
   }
   invisible(conn)
 }
@@ -100,7 +109,7 @@ glue_connection_info <- function(conn) {
   client <- glue_client(conn)
   list(
     db.version = kazam_client_server_version(client),
-    dbname = client$dbname,
+    dbname = kazam_client_dbname(client),
     username = NA_character_,
     host = NA_character_,
     port = NA_character_
@@ -183,32 +192,31 @@ glue_commit <- function(conn) {
 # The statement is prepared, then executed right away,
 # with the values in `params` if given, see glue_bind_statement().
 # Without `params`, a statement with placeholders waits for values from dbBind().
-# A statement that fails to execute is finalized, so that the server forgets it.
+# A statement that does not get to execute is finalized, so that the server forgets it:
+# on.exit() also covers a warning or an interrupt that ends the call.
 glue_send_query <- function(conn, statement, params = NULL) {
   client <- glue_client(conn)
-  stmt <- kazam_client_prepare(client, statement)
-  if (!is.null(params) || kazam_client_n_params(stmt) == 0) {
-    tryCatch(
-      if (is.null(params)) {
-        kazam_client_execute(stmt)
-      } else {
-        glue_bind_statement(stmt, params)
-      },
-      error = function(e) {
-        kazam_client_finalize(stmt)
-        stop(e)
-      }
-    )
-  }
 
   # DBI allows only one open result per connection:
   # the previous one is closed, with a warning.
+  # This comes before anything else, because `options(warn = 2)` turns the warning
+  # into an error, and the caller then expects that the new statement has not run.
   if (glue_close_result_of(conn)) {
     warning(
       "Closing the previous result set, only one can be open at a time.",
       call. = FALSE
     )
   }
+
+  stmt <- kazam_client_prepare(client, statement)
+  success <- FALSE
+  on.exit(if (!success) kazam_client_finalize(stmt))
+  if (!is.null(params)) {
+    glue_bind_statement(stmt, params)
+  } else if (kazam_client_n_params(stmt) == 0) {
+    kazam_client_execute(stmt)
+  }
+  success <- TRUE
 
   state <- glue_new_state()
   state$statement <- stmt
@@ -235,6 +243,8 @@ glue_bind <- function(res, params) {
 # as a batch, and the server executes the statement once per set.
 # The results of a query are stacked, and the rows affected by a statement add up,
 # as if binding and executing each set of values separately.
+# This is slow for many rows, also in dbAppendTable() and dbWriteTable():
+# a back end whose database can load data in bulk has a method for them that does.
 # Kazam's placeholders, `?` and `$1`, are positional: values are matched
 # by their position, and names are an error, as they would match nothing.
 glue_bind_statement <- function(stmt, params) {
@@ -254,9 +264,10 @@ glue_bind_statement <- function(stmt, params) {
     stop(
       "The statement has ",
       n_params,
-      " placeholders, but `params` has ",
+      if (n_params == 1) " placeholder" else " placeholders",
+      ", but `params` has ",
       length(params),
-      " values.",
+      if (length(params) == 1) " value." else " values.",
       call. = FALSE
     )
   }
@@ -278,7 +289,11 @@ glue_bind_statement <- function(stmt, params) {
     warning("Factors converted to character.", call. = FALSE)
   }
 
-  kazam_client_bind(stmt, unname(lapply(params, glue_param)))
+  values <- unname(lapply(params, glue_param))
+  is_bigint <- vapply(values, function(v) v$type == "BIGINT", logical(1))
+  glue_warn_inexact(lapply(values[is_bigint], function(v) v$value))
+
+  kazam_client_bind(stmt, values)
   kazam_client_execute(stmt)
 }
 
@@ -299,8 +314,13 @@ glue_param <- function(x) {
     type,
     BOOLEAN = as.logical(unclass(x)),
     INTEGER = as.integer(unclass(x)),
-    # integer64 has its own as.double() method, which keeps NA.
-    BIGINT = as.double(x),
+    # An integer64 stores its bits in a double. as.double() returns them as they are
+    # unless bit64 is loaded, and reading a vector from a file does not load it.
+    # bit64 warns for each vector that loses precision, glue_bind_statement() warns once.
+    BIGINT = {
+      loadNamespace("bit64")
+      suppressWarnings(as.double(x))
+    },
     DOUBLE = as.double(unclass(x)),
     VARCHAR = enc2utf8(as.character(x)),
     BLOB = lapply(unclass(x), function(b) if (is.null(b)) NULL else as.raw(b)),
@@ -338,7 +358,15 @@ glue_fetch <- function(res, n) {
   chunk <- kazam_client_fetch(stmt, n)
 
   bigint <- res@connection@state$bigint
+  # Converting may warn, see glue_bigint(), and `options(warn = 2)` turns
+  # the warning into an error: the caller then has not seen the rows,
+  # so they go back for the next fetch instead of being lost.
+  # A client that cannot go back would keep them in the state of the result.
+  converted <- FALSE
+  on.exit(if (!converted) kazam_client_unfetch(stmt, chunk$nrow))
   columns <- Map(glue_column, chunk$types, chunk$columns, list(bigint))
+  converted <- TRUE
+
   # A data frame built by hand, because data.frame() would split
   # a list column of blobs into many columns.
   structure(
@@ -379,14 +407,7 @@ glue_bigint <- function(x, bigint) {
   switch(
     bigint,
     numeric = {
-      # Doubles are exact only up to 2^53:
-      # beyond that, the value the server stored may differ from the one sent.
-      if (any(abs(x) >= 2^53, na.rm = TRUE)) {
-        warning(
-          "Values of 64-bit integers beyond 2^53 may be inexact.",
-          call. = FALSE
-        )
-      }
+      glue_warn_inexact(list(x))
       x
     },
     # The DBI specification asks to "always return as integer, silently overflow":
@@ -399,6 +420,23 @@ glue_bigint <- function(x, bigint) {
       formatC(x, format = "f", digits = 0)
     )
   )
+}
+
+# Kazam stores 64-bit integers as doubles, which are exact only up to 2^53:
+# beyond that, the value that the server stores may differ from the one sent.
+# Takes a list of vectors, to warn only once for all of them.
+glue_warn_inexact <- function(values) {
+  is_inexact <- vapply(
+    values,
+    function(x) any(abs(x) >= 2^53, na.rm = TRUE),
+    logical(1)
+  )
+  if (any(is_inexact)) {
+    warning(
+      "Values of 64-bit integers beyond 2^53 may be inexact.",
+      call. = FALSE
+    )
+  }
 }
 
 # Whether all rows of a result have been fetched.

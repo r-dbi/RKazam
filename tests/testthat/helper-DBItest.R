@@ -21,6 +21,9 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
+    # The Arrow methods need nanoarrow, which is only suggested;
+    # the "stream_bind" tests call dbBindArrow() for an ordinary result
+    if (!requireNamespace("nanoarrow", quietly = TRUE)) c(".*arrow.*", "stream_bind_.*"),
     # TODO: Remove when dbRollback() is implemented.
     # These tests begin a transaction on the connection that all tests share
     # and then skip at the dbRollback() stub, which leaves the transaction open:
@@ -31,6 +34,8 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     "with_transaction_error_nested",
     "with_transaction_failure",
     "with_transaction_break",
+    # `bigint = "integer64"` needs bit64, which is only suggested
+    if (!requireNamespace("bit64", quietly = TRUE)) "connect_bigint_integer64",
     # Kazam server: BIGINT is stored as a double, exact only up to 2^53,
     # so 64-bit integers beyond that cannot be returned without loss
     "data_64_bit_lossless",
