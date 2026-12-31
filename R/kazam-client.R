@@ -400,3 +400,9 @@ kazam_client_commit <- function(con) {
 kazam_client_rollback <- function(con) {
   kazam_client_exec(con, "ROLLBACK")
 }
+
+# Like PQtransactionStatus() in libpq or sqlite3_get_autocommit() in SQLite,
+# tells whether a transaction is active. Only the server knows.
+kazam_client_in_transaction <- function(con) {
+  kazam_client_request(con$session, list(op = "transaction_status"))$active
+}

@@ -1,4 +1,10 @@
 #' @rdname DBI
+#' @section dbWriteTable():
+#' Removing the old table, creating the new one, and inserting the rows
+#' happen in one transaction, so that a failure changes nothing.
+#' If the caller has already started a transaction, they are a part of it:
+#' after an error, or a warning that ends the call, such as with `options(warn = 2)`,
+#' the table may be missing or incomplete until the caller rolls back.
 #' @inheritParams DBI::dbWriteTable
 #' @param overwrite Allow overwriting the destination table.
 #'   Cannot be `TRUE` if `append` is also `TRUE`.
@@ -64,22 +70,26 @@ dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value,
     }
   }
 
-  if (overwrite) {
-    dbRemoveTable(conn, name, fail_if_missing = FALSE)
-  }
+  # If a value turns out to be invalid, the old table must still be there,
+  # and no half-filled new one.
+  glue_with_transaction(conn, {
+    if (overwrite) {
+      dbRemoveTable(conn, name, fail_if_missing = FALSE)
+    }
 
-  if (create) {
-    dbCreateTable(
-      conn = conn,
-      name = name,
-      fields = combined_field_types,
-      temporary = temporary
-    )
-  }
+    if (create) {
+      dbCreateTable(
+        conn = conn,
+        name = name,
+        fields = combined_field_types,
+        temporary = temporary
+      )
+    }
 
-  if (nrow(value) > 0) {
-    dbAppendTable(conn, name, value)
-  }
+    if (nrow(value) > 0) {
+      dbAppendTable(conn, name, value)
+    }
+  })
 
   invisible(TRUE)
 }

@@ -2243,6 +2243,12 @@ kazam_server_rollback <- function(session) {
   0L
 }
 
+# Whether the session has an open transaction.
+kazam_server_transaction_status <- function(session) {
+  session <- kazam_server_session(session)
+  list(ok = TRUE, active = !is.null(session$transaction))
+}
+
 # A new environment with the same tables, sharing the relations.
 kazam_server_copy_tables <- function(tables) {
   list2env(
@@ -2534,6 +2540,7 @@ kazam_server_request <- function(session, request) {
       fetch = kazam_server_fetch(session, request$statement, request$n),
       move_back = kazam_server_move_back(session, request$statement, request$n),
       finalize = kazam_server_finalize(session, request$statement),
+      transaction_status = kazam_server_transaction_status(session),
       tables = kazam_server_tables(session),
       table_exists = kazam_server_table_exists(session, request$name),
       table_columns = kazam_server_table_columns(session, request$name),

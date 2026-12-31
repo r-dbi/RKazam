@@ -341,3 +341,14 @@ test_that("kazam_client_rollback() rolls the transaction back on the server", {
   kazam_client_disconnect(con)
   expect_error(kazam_client_rollback(con), "closed")
 })
+
+test_that("the client asks the server whether a transaction is active", {
+  con <- kazam_client_connect(":memory:")
+  expect_false(kazam_client_in_transaction(con))
+  kazam_client_begin(con)
+  expect_true(kazam_client_in_transaction(con))
+  kazam_client_rollback(con)
+  expect_false(kazam_client_in_transaction(con))
+  kazam_client_disconnect(con)
+  expect_error(kazam_client_in_transaction(con), "not open")
+})

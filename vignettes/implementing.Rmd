@@ -94,6 +94,9 @@ Table names are matched regardless of case here as everywhere else,
 so a table `X` that the transaction created replaces a table `x` that another session created meanwhile.
 `COMMIT` or `ROLLBACK` without an active transaction is an error from the server, as the DBI specification requires.
 With all three in place, DBI's default `dbWithTransaction()` works without a method of its own.
+`dbWriteTable()` removes, creates, and fills a table in one transaction, so that a failure changes nothing.
+If the caller has already started a transaction, it takes part in that one,
+and after a failure the caller has to roll back.
 An open transaction keeps the shared tables as of `BEGIN` alive in memory, even after other sessions have replaced them.
 Closing the session drops an open transaction.
 
@@ -324,4 +327,5 @@ and every later `dbBegin()` on that connection fails.
 26. [#165](https://github.com/r-dbi/RKazam/pull/165):
    implement `dbRollback()` through `glue_rollback()` and the new client verb `kazam_client_rollback()`, which sends the SQL statement `ROLLBACK`.
    The server discards the working copies, or reports an error without an active transaction, and `COMMIT` now matches table names regardless of case;
-   DBI's default `dbWithTransaction()` works, and the `dbRollback()` group of default skip args is gone.
+   DBI's default `dbWithTransaction()` works, and the `dbRollback()` group of default skip args is gone;
+   `dbWriteTable()` now runs in a transaction through `glue_with_transaction()`, so that a failure keeps the old table and leaves no half-filled new one.
