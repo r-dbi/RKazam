@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbHasCompleted
 #' @usage NULL
 dbHasCompleted_KazamResult <- function(res, ...) {
-  testthat::skip("Not yet implemented: dbHasCompleted(Result)")
+  glue_has_completed(res)
 }
 #' @rdname DBI
 #' @export

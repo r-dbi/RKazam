@@ -137,3 +137,16 @@ test_that("rows given back are fetched again", {
   kazam_client_finalize(stmt)
   expect_error(kazam_client_unfetch(stmt, 1), "finalized")
 })
+
+test_that("a statement has completed once a fetch reaches the end", {
+  con <- kazam_client_connect(":memory:")
+  stmt <- kazam_client_prepare(con, "SELECT 1 AS a UNION ALL SELECT 2")
+  kazam_client_execute(stmt)
+  expect_false(kazam_client_has_completed(stmt))
+  kazam_client_fetch(stmt, 2)
+  expect_true(kazam_client_has_completed(stmt))
+
+  kazam_client_finalize(stmt)
+  expect_error(kazam_client_has_completed(stmt), "finalized")
+  kazam_client_disconnect(con)
+})
