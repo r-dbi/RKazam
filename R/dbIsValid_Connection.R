@@ -2,8 +2,7 @@
 #' @inheritParams DBI::dbIsValid
 #' @usage NULL
 dbIsValid_KazamConnection <- function(dbObj, ...) {
-  # TODO: Implement
-  TRUE
+  glue_connection_is_valid(dbObj)
 }
 #' @rdname DBI
 #' @export

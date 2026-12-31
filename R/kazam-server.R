@@ -80,6 +80,16 @@ kazam_server_open_session <- function(dbname) {
   list(ok = TRUE, session = id)
 }
 
+# Whether a session with this id is open, like a ping in a real protocol.
+# A session that the server never opened, or has closed, is not open.
+# The reply is not an error either way: asking is always allowed.
+kazam_server_session_status <- function(session) {
+  open <- is.character(session) &&
+    length(session) == 1 &&
+    exists(session, envir = kazam_server_sessions, inherits = FALSE)
+  list(ok = TRUE, open = open)
+}
+
 # Wire protocol ----------------------------------------------------------------
 
 # The single entry point of the server.
@@ -93,6 +103,7 @@ kazam_server_request <- function(session, request) {
     request$op,
     types = list(ok = TRUE, types = names(kazam_server_types)),
     open_session = kazam_server_open_session(request$dbname),
+    session_status = kazam_server_session_status(session),
     list(ok = FALSE, message = paste0("Unknown request: ", request$op))
   )
 }

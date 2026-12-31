@@ -57,3 +57,10 @@ test_that("connecting opens a client connection and keeps it in the state", {
   expect_error(DBI::dbConnect(Kazam(), dbname = 1), "dbname")
   expect_output(print(DBI::dbConnect(Kazam(), dbname = "test-show")), "test-show")
 })
+
+test_that("a connection is valid while its client handle is open", {
+  con <- DBI::dbConnect(Kazam())
+  expect_true(DBI::dbIsValid(con))
+  expect_false(DBI::dbIsValid(new("KazamConnection")))
+  expect_false(DBI::dbIsValid(unserialize(serialize(con, NULL))))
+})

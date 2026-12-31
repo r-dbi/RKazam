@@ -22,3 +22,13 @@ test_that("connecting returns a handle to a server session", {
   expect_type(con$session, "character")
   expect_false(identical(con$session, kazam_client_connect(":memory:")$session))
 })
+
+test_that("only the handle that the client opened is open", {
+  con <- kazam_client_connect(":memory:")
+  expect_true(kazam_client_is_open(con))
+  expect_false(kazam_client_is_open(unserialize(serialize(con, NULL))))
+
+  # The server no longer knows the session.
+  rm(list = con$session, envir = kazam_server_sessions)
+  expect_false(kazam_client_is_open(con))
+})
