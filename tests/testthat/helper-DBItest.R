@@ -17,6 +17,9 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
+    # The Arrow methods need nanoarrow, which is only suggested;
+    # the "stream_bind" tests call dbBindArrow() for an ordinary result
+    if (!requireNamespace("nanoarrow", quietly = TRUE)) c(".*arrow.*", "stream_bind_.*"),
     # TODO: Remove when dbIsValid(Result) is implemented
     # (the test skips before clearing its second result, which then stays open
     # on the shared connection, and the next query warns that it closes it)
@@ -39,6 +42,8 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     "create_table_visible_in_other_connection",
     "arrow_create_table_arrow_visible_in_other_connection",
     "arrow_write_table_arrow_visible_in_other_connection",
+    # `bigint = "integer64"` needs bit64, which is only suggested
+    if (!requireNamespace("bit64", quietly = TRUE)) "connect_bigint_integer64",
     # Kazam server: BIGINT is stored as a double, exact only up to 2^53,
     # so 64-bit integers beyond that cannot be returned without loss
     "data_64_bit_lossless",
