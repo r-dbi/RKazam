@@ -66,6 +66,12 @@ test_that("the client asks the server for its version", {
   expect_identical(kazam_client_server_version(con), kazam_server_version)
   kazam_client_disconnect(con)
 })
+
+test_that("the client remembers the name of the database", {
+  con <- kazam_client_connect("test-client-dbname")
+  on.exit(kazam_client_disconnect(con))
+  expect_identical(kazam_client_dbname(con), "test-client-dbname")
+})
 test_that("the client prepares, executes, and finalizes statements", {
   con <- kazam_client_connect(":memory:")
   stmt <- kazam_client_prepare(con, "SELECT 1 AS a, 'x' AS b")
@@ -116,6 +122,21 @@ test_that("the client fetches rows of an executed statement", {
   kazam_client_finalize(stmt)
   expect_error(kazam_client_fetch(stmt, -1), "finalized")
   kazam_client_disconnect(con)
+})
+
+test_that("rows given back are fetched again", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  stmt <- kazam_client_prepare(con, "SELECT 1 AS a UNION ALL SELECT 2")
+  kazam_client_execute(stmt)
+  kazam_client_fetch(stmt, -1)
+  kazam_client_unfetch(stmt, 1)
+  expect_false(stmt$completed)
+  expect_identical(kazam_client_row_count(stmt), 1L)
+  expect_identical(kazam_client_fetch(stmt, -1)$columns, list(2L))
+  expect_true(stmt$completed)
+  kazam_client_finalize(stmt)
+  expect_error(kazam_client_unfetch(stmt, 1), "finalized")
 })
 
 test_that("a statement has completed once a fetch reaches the end", {
@@ -319,4 +340,15 @@ test_that("kazam_client_rollback() rolls the transaction back on the server", {
   expect_error(kazam_client_rollback(con), "No transaction is active")
   kazam_client_disconnect(con)
   expect_error(kazam_client_rollback(con), "closed")
+})
+
+test_that("the client asks the server whether a transaction is active", {
+  con <- kazam_client_connect(":memory:")
+  expect_false(kazam_client_in_transaction(con))
+  kazam_client_begin(con)
+  expect_true(kazam_client_in_transaction(con))
+  kazam_client_rollback(con)
+  expect_false(kazam_client_in_transaction(con))
+  kazam_client_disconnect(con)
+  expect_error(kazam_client_in_transaction(con), "not open")
 })
