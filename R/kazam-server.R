@@ -2303,6 +2303,25 @@ kazam_server_fetch <- function(session, statement, n) {
   )
 }
 
+# Moves the cursor of an executed statement back by `n` rows,
+# like MOVE BACKWARD in Postgres, so that the next fetch sends them again.
+kazam_server_move_back <- function(session, statement, n) {
+  session <- kazam_server_session(session)
+  statement <- kazam_server_statement(session, statement)
+  if (is.null(statement$result)) {
+    kazam_server_error("The statement has not been executed.")
+  }
+  if (
+    !is.numeric(n) ||
+      length(n) != 1 ||
+      !isTRUE(n >= 0 && n <= statement$position)
+  ) {
+    kazam_server_error("Can only move back over rows that have been sent.")
+  }
+  statement$position <- statement$position - as.integer(n)
+  list(ok = TRUE)
+}
+
 # Forgets a statement and its result.
 # Like closing a session, finalizing twice is not an error.
 kazam_server_finalize <- function(session, statement) {
@@ -2343,6 +2362,7 @@ kazam_server_request <- function(session, request) {
       bind = kazam_server_bind(session, request$statement, request$params),
       execute = kazam_server_execute(session, request$statement),
       fetch = kazam_server_fetch(session, request$statement, request$n),
+      move_back = kazam_server_move_back(session, request$statement, request$n),
       finalize = kazam_server_finalize(session, request$statement),
       tables = kazam_server_tables(session),
       table_exists = kazam_server_table_exists(session, request$name),

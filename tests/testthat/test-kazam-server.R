@@ -473,6 +473,28 @@ test_that("fetching sends rows in chunks and advances the cursor", {
   kazam_server_request(id, list(op = "close_session"))
 })
 
+test_that("the cursor moves back over rows that have been sent, no further", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+  prepared <- kazam_server_request(id, list(op = "prepare", sql = "SELECT 1"))
+  request <- function(op, n = NULL) {
+    kazam_server_request(
+      id,
+      list(op = op, statement = prepared$statement, n = n)
+    )
+  }
+  expect_match(request("move_back", 0)$message, "not been executed")
+  request("execute")
+  expect_identical(request("fetch", -1)$columns, list(1L))
+  expect_true(request("move_back", 1)$ok)
+  expect_identical(request("fetch", -1)$columns, list(1L))
+  for (n in list(2, -1, NA_real_, "1", c(0, 1))) {
+    expect_match(request("move_back", n)$message, "Can only move back")
+  }
+})
+
 test_that("ORDER BY sorts text by bytes, whatever the locale", {
   old <- Sys.getlocale("LC_COLLATE")
   on.exit(Sys.setlocale("LC_COLLATE", old))

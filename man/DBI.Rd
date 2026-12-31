@@ -261,7 +261,8 @@ For \code{dbBindArrow()}, values as a nanoarrow stream, with one column per quer
 or an existing \link[DBI:DBIConnection-class]{DBI::DBIConnection} object (in order to clone an existing connection).}
 
 \item{dbname}{The name of the database.
-Connections to the same name share the same database.
+Connections to the same name share the same database,
+which lives in memory as long as the R process.
 The default, \code{":memory:"}, gives each connection a private database of its own.}
 
 \item{bigint}{How to return 64-bit integers:
