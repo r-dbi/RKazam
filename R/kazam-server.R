@@ -95,6 +95,8 @@ kazam_server_open_session <- function(dbname) {
   session$dbname <- dbname
   session$database <- kazam_server_database(dbname)
   session$temp_tables <- new.env(parent = emptyenv())
+  # The working copies of an open transaction, see "Transactions" below.
+  session$transaction <- NULL
   # Prepared statements and their results, see "Statements" below.
   session$statements <- new.env(parent = emptyenv())
   session$last_statement <- 0
@@ -530,6 +532,9 @@ kazam_sql_parse_statement <- function(p) {
   if (kazam_sql_at_keyword(p, "DROP")) {
     return(kazam_sql_parse_drop(p))
   }
+  if (kazam_sql_at_keyword(p, "BEGIN")) {
+    return(kazam_sql_parse_begin(p))
+  }
   kazam_sql_parse_query(p)
 }
 
@@ -657,6 +662,16 @@ kazam_sql_parse_drop <- function(p) {
     temporary = temporary,
     if_exists = if_exists
   )
+}
+
+# BEGIN starts a transaction, see "Transactions" below.
+# The optional TRANSACTION, as in BEGIN TRANSACTION, changes nothing.
+# Transactions are SQL statements, not operations of their own in the protocol,
+# as in Postgres, SQLite, and duckdb: the client sends them like any statement.
+kazam_sql_parse_begin <- function(p) {
+  kazam_sql_expect_keyword(p, "BEGIN")
+  kazam_sql_accept_keyword(p, "TRANSACTION")
+  list(kind = "begin")
 }
 
 kazam_sql_parse_query <- function(p) {
@@ -1754,11 +1769,24 @@ kazam_sql_eval_case <- function(expr, ctx) {
 # The environments that can hold a table of this name, in the order searched:
 # a temporary table hides a database table of the same name.
 kazam_server_table_scopes <- function(session, temporary = FALSE) {
-  scopes <- list(session$temp_tables)
+  scopes <- list(kazam_server_scope(session, temporary = TRUE))
   if (!temporary) {
-    scopes <- c(scopes, list(session$database$tables))
+    scopes <- c(scopes, list(kazam_server_scope(session, temporary = FALSE)))
   }
   Filter(is.environment, scopes)
+}
+
+# The environment that holds the session's temporary tables,
+# or the tables of the database that all sessions share.
+# Inside a transaction, both are the session's working copies,
+# see "Transactions" below: every statement reads and writes them,
+# so the session sees its own changes, and no other session does.
+kazam_server_scope <- function(session, temporary) {
+  scopes <- session$transaction
+  if (is.null(scopes)) {
+    scopes <- list(temp = session$temp_tables, shared = session$database$tables)
+  }
+  if (temporary) scopes$temp else scopes$shared
 }
 
 # The name under which one scope stores the table, or NULL.
@@ -1865,7 +1893,8 @@ kazam_sql_eval_statement <- function(ast, ctx) {
     insert = kazam_sql_eval_insert(ast, ctx),
     update = kazam_sql_eval_update(ast, ctx),
     delete = kazam_sql_eval_delete(ast, ctx),
-    drop = kazam_sql_eval_drop(ast, ctx)
+    drop = kazam_sql_eval_drop(ast, ctx),
+    begin = kazam_server_begin(ctx$session)
   )
 }
 
@@ -1884,12 +1913,7 @@ kazam_sql_empty_table <- function(names, types) {
 # where all sessions see it.
 # A temporary table may have the name of a database table, which it then hides.
 kazam_sql_eval_create <- function(ast, ctx) {
-  session <- ctx$session
-  home <- if (ast$temporary) {
-    session$temp_tables
-  } else {
-    session$database$tables
-  }
+  home <- kazam_server_scope(ctx$session, ast$temporary)
   if (!is.null(kazam_server_table_key(home, ast$name))) {
     kazam_server_error("Table already exists: ", ast$name)
   }
@@ -2092,6 +2116,54 @@ kazam_sql_eval_drop <- function(ast, ctx) {
   }
   rm(list = location$name, envir = location$home)
   0L
+}
+
+# Transactions -----------------------------------------------------------------
+
+# A transaction groups the statements of a session:
+# other sessions see none of its changes until COMMIT publishes them,
+# and ROLLBACK undoes them all.
+# Kazam gives each transaction a private working copy of the tables:
+# BEGIN copies the session's temporary tables and the database's tables
+# into new environments, and kazam_server_scope() hands these out
+# instead of the originals for as long as the transaction lasts.
+# Copying is cheap: an environment holds references to the relations,
+# and R copies a relation only when a statement changes it (copy-on-write),
+# so the copy shares every table that the transaction does not touch.
+# The originals stay as they were at BEGIN, a snapshot of the state before:
+# ROLLBACK only needs to drop the working copies,
+# and COMMIT replaces the session's temporary tables by their working copy
+# and writes the shared tables that the transaction changed
+# into the database, where the other sessions see them.
+# To tell what changed, BEGIN also keeps the list of shared tables it copied:
+# a table that other sessions changed meanwhile is overwritten only
+# if the transaction changed it too (the last commit wins, without conflicts).
+# Closing the session drops an open transaction, like a ROLLBACK.
+# The working copies also isolate the transaction from other sessions:
+# it keeps seeing the tables as they were at BEGIN (snapshot isolation).
+# Transactions do not nest: BEGIN inside a transaction is an error,
+# as the DBI specification requires.
+
+# Starts a transaction for the session; the statement affects no rows.
+kazam_server_begin <- function(session) {
+  if (!is.null(session$transaction)) {
+    kazam_server_error("A transaction is already active.")
+  }
+  shared <- as.list(session$database$tables, all.names = TRUE)
+  session$transaction <- list(
+    temp = kazam_server_copy_tables(session$temp_tables),
+    shared = list2env(shared, envir = new.env(parent = emptyenv())),
+    snapshot = shared
+  )
+  0L
+}
+
+# A new environment with the same tables, sharing the relations.
+kazam_server_copy_tables <- function(tables) {
+  list2env(
+    as.list(tables, all.names = TRUE),
+    envir = new.env(parent = emptyenv())
+  )
 }
 
 # Statements -------------------------------------------------------------------
