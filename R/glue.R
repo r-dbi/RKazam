@@ -18,3 +18,13 @@ NULL
 glue_driver_is_valid <- function(drv) {
   TRUE
 }
+
+# DBI asks for the version of the back-end package and of the client library.
+# The package version comes from R, the client reports its own version,
+# and both are returned as package_version objects so that they can be compared.
+glue_driver_info <- function(drv) {
+  list(
+    driver.version = utils::packageVersion(utils::packageName()),
+    client.version = package_version(kazam_client_version())
+  )
+}

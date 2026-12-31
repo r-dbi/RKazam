@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbGetInfo
 #' @usage NULL
 dbGetInfo_KazamDriver <- function(dbObj, ...) {
-  testthat::skip("Not yet implemented: dbGetInfo(Driver)")
+  glue_driver_info(dbObj)
 }
 #' @rdname DBI
 #' @export
