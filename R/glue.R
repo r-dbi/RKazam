@@ -208,9 +208,10 @@ glue_bind_statement <- function(stmt, params) {
     stop(
       "The statement has ",
       n_params,
-      " placeholders, but `params` has ",
+      if (n_params == 1) " placeholder" else " placeholders",
+      ", but `params` has ",
       length(params),
-      " values.",
+      if (length(params) == 1) " value." else " values.",
       call. = FALSE
     )
   }

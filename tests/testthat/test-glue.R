@@ -490,7 +490,7 @@ test_that("dbBind() checks params, and binding again starts over", {
   # An atomic vector holds one value per placeholder.
   dbBind(res, c(1.5, 2.5))
   expect_identical(dbFetch(res), data.frame(a = 1.5, b = 2.5))
-  expect_error(dbBind(res, list(1)), "2 placeholders, but `params` has 1")
+  expect_error(dbBind(res, list(1)), "2 placeholders, but `params` has 1 value.", fixed = TRUE)
   expect_error(dbBind(res, list(a = 1, b = 2)), "must not be named")
   expect_error(dbBind(res, list(1, 2:3)), "same length")
   expect_identical(dbBind(res, list(1:2, c("x", "y"))), res)
@@ -523,7 +523,11 @@ test_that("params = binds right away, also for statements", {
     data.frame(b = as.Date("2020-01-01"))
   )
   # A failed bind leaves no open result behind.
-  expect_error(dbGetQuery(con, "SELECT ?", params = list(1, 2)))
+  expect_error(
+    dbGetQuery(con, "SELECT ?", params = list(1, 2)),
+    "1 placeholder, but `params` has 2 values.",
+    fixed = TRUE
+  )
   expect_silent(dbClearResult(dbSendQuery(con, "SELECT 1")))
 })
 
