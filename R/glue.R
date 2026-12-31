@@ -362,7 +362,7 @@ glue_param <- function(x) {
 # The client sends the columns in the storage of the server,
 # the glue turns each one into the R type that DBI asks for,
 # see glue_column() below.
-glue_fetch <- function(res, n) {
+glue_fetch <- function(res, n, bigint = res@connection@state$bigint) {
   stmt <- res@state$statement
   if (is.null(stmt)) {
     stop("The result has been cleared.", call. = FALSE)
@@ -383,7 +383,6 @@ glue_fetch <- function(res, n) {
   }
   chunk <- kazam_client_fetch(stmt, n)
 
-  bigint <- res@connection@state$bigint
   # Converting may warn, see glue_bigint(), and `options(warn = 2)` turns
   # the warning into an error: the caller then has not seen the rows,
   # so they go back for the next fetch instead of being lost.
@@ -401,6 +400,66 @@ glue_fetch <- function(res, n) {
     row.names = .set_row_names(chunk$nrow),
     class = "data.frame"
   )
+}
+
+# Fetches all remaining rows of a result as an Arrow array stream
+# (nanoarrow), for dbFetchArrow().
+# The client has only one way to fetch rows, so the glue fetches a data frame
+# and lets nanoarrow convert it, as DBI's default methods for Arrow do.
+# The Arrow type of each column comes from its Kazam type, not from the data:
+# a BLOB column without any non-NULL value would otherwise look like
+# a list of logicals.
+glue_fetch_arrow <- function(res) {
+  glue_require_nanoarrow()
+  data <- glue_fetch(res, -1, bigint = "numeric")
+  types <- kazam_client_columns(res@state$statement)$types
+  # The server stores these types as doubles, which may be infinite
+  # or lie outside the range of the integers that Arrow uses for them:
+  # nanoarrow would return some other value, NA is honest.
+  limits <- c(BIGINT = 2^63, DATE = 2^31, TIME = 2^63 / 1e6, TIMESTAMP = 2^63 / 1e6)
+  for (i in which(types %in% names(limits))) {
+    x <- as.double(data[[i]])
+    limit <- limits[[types[[i]]]]
+    data[[i]][!is.na(x) & (x >= limit | x < -limit)] <- NA
+  }
+  fields <- lapply(types, glue_arrow_type)
+  names(fields) <- names(data)
+  array <- nanoarrow::as_nanoarrow_array(
+    data,
+    schema = nanoarrow::na_struct(fields)
+  )
+  nanoarrow::basic_array_stream(list(array), validate = FALSE)
+}
+
+# Maps a Kazam type to an Arrow type.
+# BIGINT becomes a 64-bit integer, which DBI asks for in Arrow results
+# whatever the `bigint` argument of dbConnect() says;
+# the doubles of the server are converted to it directly,
+# so this does not need the bit64 package.
+# TIME and TIMESTAMP keep microseconds, as DBI does for timestamps.
+glue_arrow_type <- function(type) {
+  switch(
+    type,
+    BOOLEAN = nanoarrow::na_bool(),
+    INTEGER = nanoarrow::na_int32(),
+    BIGINT = nanoarrow::na_int64(),
+    DOUBLE = nanoarrow::na_double(),
+    VARCHAR = nanoarrow::na_string(),
+    BLOB = nanoarrow::na_binary(),
+    DATE = nanoarrow::na_date32(),
+    TIME = nanoarrow::na_time64("us"),
+    TIMESTAMP = nanoarrow::na_timestamp("us", timezone = "UTC")
+  )
+}
+
+# nanoarrow is only suggested: only users of the Arrow methods need it.
+glue_require_nanoarrow <- function() {
+  if (!requireNamespace("nanoarrow", quietly = TRUE)) {
+    stop(
+      "The nanoarrow package is required for Arrow results.",
+      call. = FALSE
+    )
+  }
 }
 
 # Converts a column of a Kazam type to the R type that DBI asks for.

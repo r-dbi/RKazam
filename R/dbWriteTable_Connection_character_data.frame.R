@@ -5,6 +5,7 @@
 #' If the caller has already started a transaction, they are a part of it:
 #' after an error, or a warning that ends the call, such as with `options(warn = 2)`,
 #' the table may be missing or incomplete until the caller rolls back.
+#' The same holds for `dbWriteTableArrow()`.
 #' @inheritParams DBI::dbWriteTable
 #' @param overwrite Allow overwriting the destination table.
 #'   Cannot be `TRUE` if `append` is also `TRUE`.
