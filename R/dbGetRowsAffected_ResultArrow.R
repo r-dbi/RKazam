@@ -2,8 +2,7 @@
 #' @inheritParams DBI::dbGetRowsAffected
 #' @usage NULL
 dbGetRowsAffected_KazamResultArrow <- function(res, ...) {
-  # TODO: Implement, remove skip() call
-  testthat::skip("Not yet implemented: dbGetRowsAffected(ResultArrow)")
+  glue_rows_affected(res)
 }
 #' @rdname DBI
 #' @export
