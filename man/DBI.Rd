@@ -334,3 +334,12 @@ If \code{NA} will add rows names if they are characters, otherwise will ignore.}
 \description{
 Implementations of pure virtual functions defined in the \code{DBI} package.
 }
+\section{dbWriteTable()}{
+
+Removing the old table, creating the new one, and inserting the rows
+happen in one transaction, so that a failure changes nothing.
+If the caller has already started a transaction, they are a part of it:
+after an error, or a warning that ends the call, such as with \code{options(warn = 2)},
+the table may be missing or incomplete until the caller rolls back.
+}
+

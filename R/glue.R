@@ -183,6 +183,32 @@ glue_commit <- function(conn) {
   invisible(TRUE)
 }
 
+# Rolls the transaction back; without one, the server's error reaches the caller.
+glue_rollback <- function(conn) {
+  kazam_client_rollback(glue_client(conn))
+  invisible(TRUE)
+}
+
+# Runs `code` in a transaction of its own, so that it takes effect as a whole or not at all.
+# If the caller has already started a transaction, `code` runs as a part of it:
+# transactions do not nest, and after a failure the caller has to roll back.
+# A back end whose database has savepoints can undo `code` alone in this case.
+# on.exit() rolls back whatever ends `code` early:
+# DBI's dbWithTransaction() would miss a warning that the caller catches.
+glue_with_transaction <- function(conn, code) {
+  client <- glue_client(conn)
+  if (kazam_client_in_transaction(client)) {
+    return(code)
+  }
+
+  kazam_client_begin(client)
+  success <- FALSE
+  on.exit(if (!success) kazam_client_rollback(client))
+  code
+  kazam_client_commit(client)
+  success <- TRUE
+}
+
 # Results ---------------------------------------------------------------------
 
 # Sends a query or a statement and returns the state environment
