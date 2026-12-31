@@ -1,7 +1,8 @@
 #' @rdname DBI
 #' @inheritParams DBI::dbConnect
 #' @param dbname The name of the database.
-#'   Connections to the same name share the same database.
+#'   Connections to the same name share the same database,
+#'   which lives in memory as long as the R process.
 #'   The default, `":memory:"`, gives each connection a private database of its own.
 #' @usage NULL
 dbConnect_KazamDriver <- function(drv, dbname = ":memory:", ...) {

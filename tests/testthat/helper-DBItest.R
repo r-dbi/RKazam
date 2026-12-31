@@ -17,6 +17,9 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     if (getRversion() < "3.6") "connect_format",
     # Fails with older DBItest
     if (utils::packageVersion("DBItest") < "1.7.2") "reexport",
+    # The Arrow methods need nanoarrow, which is only suggested;
+    # the "stream_bind" tests call dbBindArrow() for an ordinary result
+    if (!requireNamespace("nanoarrow", quietly = TRUE)) c(".*arrow.*", "stream_bind_.*"),
     # TODO: Remove when dbClearResult() is implemented
     # (results of earlier tests stay open on the shared connection,
     # so sending a query warns that it closes them)

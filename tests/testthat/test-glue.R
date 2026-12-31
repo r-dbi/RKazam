@@ -76,6 +76,16 @@ test_that("disconnecting closes the client handle and forgets it", {
   expect_silent(glue_disconnect(con))
 })
 
+test_that("dbDisconnect() cleans up before it warns about a lost session", {
+  con <- DBI::dbConnect(Kazam())
+  # The server ends the session, but the client still holds its handle.
+  kazam_server_request(con@state$client$session, list(op = "close_session"))
+  # Like `options(warn = 2)`, the handler leaves dbDisconnect() at the warning.
+  message <- tryCatch(DBI::dbDisconnect(con), warning = conditionMessage)
+  expect_match(message, "already closed")
+  expect_null(con@state$client)
+})
+
 test_that("connection info reports the server version and the database name", {
   con <- DBI::dbConnect(Kazam(), dbname = "test-info")
   info <- DBI::dbGetInfo(con)

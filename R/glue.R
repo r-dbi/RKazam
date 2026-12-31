@@ -98,7 +98,7 @@ glue_connection_info <- function(conn) {
   client <- glue_client(conn)
   list(
     db.version = kazam_client_server_version(client),
-    dbname = client$dbname,
+    dbname = kazam_client_dbname(client),
     username = NA_character_,
     host = NA_character_,
     port = NA_character_
