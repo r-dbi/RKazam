@@ -257,4 +257,5 @@ Fix the first failure in a run before looking at the others.
    and executes CREATE TABLE (also AS SELECT), INSERT (VALUES or SELECT), UPDATE, DELETE, and DROP TABLE, converting inserted values to the column types like CAST;
    executing replies with the rows affected and an empty, completed result, so `dbFetch()` warns and returns an empty data frame.
    The DBItest context connects to a named database so that tables are visible across connections;
-   skip args for tables move to the `dbGetRowsAffected()` and `dbExistsTable()` groups, because `dbExecute()` and the template `dbExistsTable()` still block them.
+   skip args for tables move to the `dbGetRowsAffected()` and `dbExistsTable()` groups, because `dbExecute()` and the template `dbExistsTable()` still block them;
+   `send_statement_trivial` and `send_statement_immediate` join the first group, because they skip before clearing their result.

@@ -25,9 +25,11 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # the "stream_bind" tests call dbBindArrow() for an ordinary result
     if (!requireNamespace("nanoarrow", quietly = TRUE)) c(".*arrow.*", "stream_bind_.*"),
     # TODO: Remove when dbGetRowsAffected() is implemented
-    # (the test skips before clearing its result, which then stays open
+    # (the tests skip before clearing their result, which then stays open
     # on the shared connection, and the next query warns that it closes it)
     "send_query_immediate",
+    "send_statement_trivial",
+    "send_statement_immediate",
     # (dbExecute() asks dbGetRowsAffected() for its return value, so it skips:
     # later parts of these tests then read a table that the first part
     # could not write)
