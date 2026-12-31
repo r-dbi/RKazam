@@ -132,6 +132,7 @@ test_that("rows given back are fetched again", {
   kazam_client_fetch(stmt, -1)
   kazam_client_unfetch(stmt, 1)
   expect_false(stmt$completed)
+  expect_identical(kazam_client_row_count(stmt), 1L)
   expect_identical(kazam_client_fetch(stmt, -1)$columns, list(2L))
   expect_true(stmt$completed)
   kazam_client_finalize(stmt)
@@ -191,4 +192,23 @@ test_that("an unexecuted statement has no column description", {
   expect_error(kazam_client_columns(stmt), "not been executed")
   kazam_client_finalize(stmt)
   kazam_client_disconnect(con)
+})
+
+test_that("a statement handle counts the rows fetched so far", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  stmt <- kazam_client_prepare(
+    con,
+    "SELECT 1 AS a UNION ALL SELECT 2 UNION ALL SELECT 3"
+  )
+  kazam_client_execute(stmt)
+  expect_identical(kazam_client_row_count(stmt), 0L)
+  kazam_client_fetch(stmt, 2)
+  expect_identical(kazam_client_row_count(stmt), 2L)
+  kazam_client_fetch(stmt, -1)
+  expect_identical(kazam_client_row_count(stmt), 3L)
+  kazam_client_fetch(stmt, -1)
+  expect_identical(kazam_client_row_count(stmt), 3L)
+  kazam_client_finalize(stmt)
+  expect_error(kazam_client_row_count(stmt), "finalized")
 })
