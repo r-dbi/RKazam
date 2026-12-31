@@ -53,6 +53,12 @@ glue_fresh_state <- function(object) {
   object
 }
 
+# Whether bit64 is installed: it holds 64-bit integers exactly, but is only suggested.
+# A function of its own, so that tests can pretend that it is missing.
+glue_has_bit64 <- function() {
+  requireNamespace("bit64", quietly = TRUE)
+}
+
 # Connection ------------------------------------------------------------------
 
 # Opens a client connection to the database and keeps its handle
@@ -78,15 +84,18 @@ glue_connection_is_valid <- function(conn) {
 glue_disconnect <- function(conn) {
   client <- conn@state$client
   if (!is.null(client)) {
+    had_open_result <- glue_close_result_of(conn)
+    kazam_client_disconnect(client)
+    conn@state$client <- NULL
     # DBI asks for a warning if a result is still open, as a hint to clear it.
-    if (glue_close_result_of(conn)) {
+    # It comes last, because `options(warn = 2)` turns it into an error,
+    # which must not keep the connection open.
+    if (had_open_result) {
       warning(
         "There is an open result set, which is now closed.",
         call. = FALSE
       )
     }
-    kazam_client_disconnect(client)
-    conn@state$client <- NULL
   }
   invisible(conn)
 }
@@ -100,7 +109,7 @@ glue_connection_info <- function(conn) {
   client <- glue_client(conn)
   list(
     db.version = kazam_client_server_version(client),
-    dbname = client$dbname,
+    dbname = kazam_client_dbname(client),
     username = NA_character_,
     host = NA_character_,
     port = NA_character_
@@ -128,6 +137,18 @@ glue_client <- function(conn) {
 # A statement that fails to execute is finalized, so that the server forgets it.
 glue_send_query <- function(conn, statement, params = NULL) {
   client <- glue_client(conn)
+
+  # DBI allows only one open result per connection:
+  # the previous one is closed, with a warning.
+  # This comes before anything else, because `options(warn = 2)` turns the warning
+  # into an error, and the caller then expects that the new statement has not run.
+  if (glue_close_result_of(conn)) {
+    warning(
+      "Closing the previous result set, only one can be open at a time.",
+      call. = FALSE
+    )
+  }
+
   stmt <- kazam_client_prepare(client, statement)
   if (!is.null(params) || kazam_client_n_params(stmt) == 0) {
     tryCatch(
@@ -140,15 +161,6 @@ glue_send_query <- function(conn, statement, params = NULL) {
         kazam_client_finalize(stmt)
         stop(e)
       }
-    )
-  }
-
-  # DBI allows only one open result per connection:
-  # the previous one is closed, with a warning.
-  if (glue_close_result_of(conn)) {
-    warning(
-      "Closing the previous result set, only one can be open at a time.",
-      call. = FALSE
     )
   }
 
@@ -280,7 +292,15 @@ glue_fetch <- function(res, n) {
   chunk <- kazam_client_fetch(stmt, n)
 
   bigint <- res@connection@state$bigint
+  # Converting may warn, see glue_bigint(), and `options(warn = 2)` turns
+  # the warning into an error: the caller then has not seen the rows,
+  # so they go back for the next fetch instead of being lost.
+  # A client that cannot go back would keep them in the state of the result.
+  converted <- FALSE
+  on.exit(if (!converted) kazam_client_unfetch(stmt, chunk$nrow))
   columns <- Map(glue_column, chunk$types, chunk$columns, list(bigint))
+  converted <- TRUE
+
   # A data frame built by hand, because data.frame() would split
   # a list column of blobs into many columns.
   structure(
