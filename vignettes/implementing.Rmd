@@ -207,5 +207,5 @@ Fix the first failure in a run before looking at the others.
 9. [#148](https://github.com/r-dbi/RKazam/pull/148):
    implement `dbGetInfo()` for the connection through `glue_connection_info()`,
    which asks the client for the server version with the new `kazam_client_server_version()` and the server's new `server_version` request,
-   and takes the database name from the client handle; `username`, `host`, and `port` do not apply in process and are `NA`.
+   and takes the database name from the client handle with `kazam_client_dbname()`; `username`, `host`, and `port` do not apply in process and are `NA`.
    DBItest's `get_info_connection` now runs and passes; no skip args change.
