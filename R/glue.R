@@ -413,13 +413,15 @@ glue_fetch_arrow <- function(res) {
   glue_require_nanoarrow()
   data <- glue_fetch(res, -1, bigint = "numeric")
   types <- kazam_client_columns(res@state$statement)$types
-  # BIGINT is stored as a double, which may lie outside the range of a
-  # 64-bit integer: nanoarrow would wrap it around, NA is honest.
-  bigint <- types == "BIGINT"
-  data[bigint] <- lapply(data[bigint], function(x) {
-    x[!is.na(x) & (x >= 2^63 | x < -2^63)] <- NA
-    x
-  })
+  # The server stores these types as doubles, which may be infinite
+  # or lie outside the range of the integers that Arrow uses for them:
+  # nanoarrow would return some other value, NA is honest.
+  limits <- c(BIGINT = 2^63, DATE = 2^31, TIME = 2^63 / 1e6, TIMESTAMP = 2^63 / 1e6)
+  for (i in which(types %in% names(limits))) {
+    x <- as.double(data[[i]])
+    limit <- limits[[types[[i]]]]
+    data[[i]][!is.na(x) & (x >= limit | x < -limit)] <- NA
+  }
   fields <- lapply(types, glue_arrow_type)
   names(fields) <- names(data)
   array <- nanoarrow::as_nanoarrow_array(

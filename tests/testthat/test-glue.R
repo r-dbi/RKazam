@@ -935,3 +935,21 @@ test_that("dbFetchArrow() turns BIGINT values outside the int64 range into NA", 
   out <- suppressWarnings(as.data.frame(stream)$i)
   expect_equal(as.numeric(out), c(1, -2^63, NA, NA))
 })
+
+test_that("dbFetchArrow() turns infinite dates and times into NA", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  time <- as.POSIXct(c(Inf, -Inf, 1e14, 0), origin = "1970-01-01", tz = "UTC")
+  date <- as.Date(c(Inf, -Inf, 1e10, 0), origin = "1970-01-01")
+  res <- DBI::dbSendQueryArrow(
+    con,
+    "SELECT ? AS time, ? AS date, ? AS day",
+    params = list(time, date, as.difftime(c(Inf, -Inf, 1e14, 0), units = "secs"))
+  )
+  expect_no_warning(df <- as.data.frame(DBI::dbFetchArrow(res)))
+  DBI::dbClearResult(res)
+  expect_equal(as.double(df$time), c(NA, NA, NA, 0))
+  expect_equal(as.double(df$date), c(NA, NA, NA, 0))
+  expect_equal(as.double(df$day), c(NA, NA, NA, 0))
+})
