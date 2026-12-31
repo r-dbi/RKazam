@@ -455,3 +455,164 @@ test_that("glue_rows_affected() reports changed rows until the result is cleared
   expect_identical(DBI::dbGetRowsAffected(res), 0L)
   dbClearResult(res)
 })
+
+test_that("glue_param() converts R vectors to typed values in server storage", {
+  expect_identical(
+    glue_param(c(TRUE, NA)),
+    list(type = "BOOLEAN", value = c(TRUE, NA))
+  )
+  expect_identical(glue_param(factor("a")), list(type = "VARCHAR", value = "a"))
+  expect_identical(glue_param(I(1:2)), list(type = "INTEGER", value = 1:2))
+  expect_identical(
+    glue_param(as.Date("1970-01-03")),
+    list(type = "DATE", value = 2)
+  )
+  expect_identical(
+    glue_param(as.POSIXct("1970-01-01 01:00:00", tz = "Europe/Zurich")),
+    list(type = "TIMESTAMP", value = 0)
+  )
+  expect_identical(
+    glue_param(as.difftime(2, units = "mins")),
+    list(type = "TIME", value = 120)
+  )
+  expect_identical(
+    glue_param(list(as.raw(1), NULL)),
+    list(type = "BLOB", value = list(as.raw(1), NULL))
+  )
+  expect_error(glue_param(list(1)), "Can't map")
+})
+
+test_that("dbBind() checks params, and binding again starts over", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  res <- dbSendQuery(con, "SELECT ? AS a, ? AS b")
+  expect_error(dbBind(res, sum), "must be a list")
+  # An atomic vector holds one value per placeholder.
+  dbBind(res, c(1.5, 2.5))
+  expect_identical(dbFetch(res), data.frame(a = 1.5, b = 2.5))
+  expect_error(dbBind(res, list(1)), "2 placeholders, but `params` has 1 value.", fixed = TRUE)
+  expect_error(dbBind(res, list(a = 1, b = 2)), "must not be named")
+  expect_error(dbBind(res, list(1, 2:3)), "same length")
+  expect_identical(dbBind(res, list(1:2, c("x", "y"))), res)
+  expect_identical(dbFetch(res, 1), data.frame(a = 1L, b = "x"))
+  expect_warning(dbBind(res, list(3L, factor("z"))), "Factors")
+  expect_identical(dbFetch(res), data.frame(a = 3L, b = "z"))
+  expect_identical(dbGetRowCount(res), 1L)
+  dbClearResult(res)
+  expect_error(dbBind(res, list(1, 2)), "cleared")
+
+  res <- dbSendQuery(con, "SELECT 1")
+  expect_error(dbBind(res, list()), "no placeholders")
+  dbClearResult(res)
+})
+
+test_that("params = binds right away, also for statements", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a INTEGER, b DATE)")
+  expect_identical(
+    dbExecute(
+      con,
+      "INSERT INTO t VALUES ($1, $2)",
+      params = list(1:2, as.Date(c("2020-01-01", NA)))
+    ),
+    2L
+  )
+  expect_identical(
+    dbGetQuery(con, "SELECT b FROM t WHERE a = ?", params = list(1L)),
+    data.frame(b = as.Date("2020-01-01"))
+  )
+  # A failed bind leaves no open result behind.
+  expect_error(
+    dbGetQuery(con, "SELECT ?", params = list(1, 2)),
+    "1 placeholder, but `params` has 2 values.",
+    fixed = TRUE
+  )
+  expect_silent(dbClearResult(dbSendQuery(con, "SELECT 1")))
+})
+
+test_that("64-bit integers are bound correctly before bit64 is loaded", {
+  skip_if_not_installed("bit64")
+  # This process may have loaded bit64 already, and a fresh one needs an installed package.
+  path <- getNamespaceInfo("RKazam", "path")
+  skip_if_not(dir.exists(file.path(path, "Meta")), "RKazam is not installed")
+
+  file <- tempfile(fileext = ".rds")
+  script <- tempfile(fileext = ".R")
+  on.exit(unlink(c(file, script)))
+  saveRDS(bit64::as.integer64(c(5, NA)), file)
+  code <- bquote({
+    .libPaths(.(.libPaths()))
+    library(RKazam, lib.loc = .(dirname(path)))
+    x <- readRDS(.(file))
+    stopifnot(!isNamespaceLoaded("bit64"))
+    con <- DBI::dbConnect(Kazam())
+    cat(DBI::dbGetQuery(con, "SELECT ? AS a", params = list(x))$a)
+  })
+  writeLines(deparse(code), script)
+  rscript <- file.path(R.home("bin"), "Rscript")
+  expect_identical(system2(rscript, shQuote(script), stdout = TRUE), "5 NA")
+})
+
+test_that("binding 64-bit integers beyond 2^53 warns once, before anything runs", {
+  skip_if_not_installed("bit64")
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a BIGINT, b BIGINT)")
+  big <- bit64::as.integer64(c("9007199254740993", NA))
+  insert <- function() {
+    dbExecute(con, "INSERT INTO t VALUES (?, ?)", params = list(big, big))
+  }
+
+  # Like `options(warn = 2)`, the handler leaves dbExecute() at the warning.
+  expect_match(tryCatch(insert(), warning = conditionMessage), "beyond 2\\^53")
+  expect_identical(nrow(dbReadTable(con, "t")), 0L)
+
+  messages <- character()
+  withCallingHandlers(insert(), warning = function(w) {
+    messages <<- c(messages, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  expect_identical(
+    messages,
+    "Values of 64-bit integers beyond 2^53 may be inexact."
+  )
+})
+
+test_that("a statement is finalized if a warning about `params` ends the call", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  # Like `options(warn = 2)`, the handler leaves dbSendQuery() at the warning.
+  message <- tryCatch(
+    dbSendQuery(con, "SELECT ?", params = list(factor("a"))),
+    warning = conditionMessage
+  )
+  expect_match(message, "Factors")
+  session <- get(con@state$client$session, envir = kazam_server_sessions)
+  expect_identical(ls(session$statements), character())
+})
+
+test_that("a failed dbBind() does not keep the count of the previous one", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a INTEGER)")
+  res <- dbSendStatement(con, "INSERT INTO t VALUES (?)")
+  dbBind(res, list(1:3))
+  expect_identical(dbGetRowsAffected(res), 3L)
+  expect_error(dbBind(res, list("x")), "Cannot convert")
+  expect_identical(dbGetRowsAffected(res), NA_integer_)
+  dbClearResult(res)
+})
+
+test_that("logical values compare with numbers as 0 and 1", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  expect_identical(
+    dbGetQuery(
+      con,
+      "SELECT ? = 1 AS a, ? = 0 AS b, TRUE = 1 AS c",
+      params = list(TRUE, FALSE)
+    ),
+    data.frame(a = TRUE, b = TRUE, c = TRUE)
+  )
+})
