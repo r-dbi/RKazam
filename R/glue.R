@@ -185,6 +185,8 @@ glue_bind <- function(res, params) {
 # as a batch, and the server executes the statement once per set.
 # The results of a query are stacked, and the rows affected by a statement add up,
 # as if binding and executing each set of values separately.
+# This is slow for many rows, also in dbAppendTable() and dbWriteTable():
+# a back end whose database can load data in bulk has a method for them that does.
 # Kazam's placeholders, `?` and `$1`, are positional: values are matched
 # by their position, and names are an error, as they would match nothing.
 glue_bind_statement <- function(stmt, params) {
