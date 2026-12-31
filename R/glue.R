@@ -299,6 +299,20 @@ glue_arrow_data <- function(value) {
   data
 }
 
+# The columns of a table for Arrow data, as SQL types with their names.
+# `value` is a schema or anything that nanoarrow knows the schema of;
+# a stream is not read, so its rows can still be inserted.
+glue_arrow_fields <- function(value) {
+  glue_require_nanoarrow()
+  if (!inherits(value, "nanoarrow_schema")) {
+    value <- nanoarrow::infer_nanoarrow_schema(value)
+  }
+  fields <- glue_data_type(nanoarrow::infer_nanoarrow_ptype(value))
+  # In R, these are doubles, see glue_arrow_data().
+  fields[glue_arrow_is_int64(value)] <- "BIGINT"
+  fields
+}
+
 # Which columns of an Arrow schema are 64-bit integers.
 glue_arrow_is_int64 <- function(schema) {
   vapply(schema$children, function(x) x$format == "l", logical(1))

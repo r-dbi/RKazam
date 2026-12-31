@@ -1194,3 +1194,38 @@ test_that("dbBindArrow() warns once about 64-bit integers that are not exact", {
   expect_identical(DBI::dbFetch(res)$a, 2^53)
   DBI::dbClearResult(res)
 })
+
+test_that("tables written from Arrow data keep 64-bit integers as BIGINT", {
+  skip_if_not_installed("nanoarrow")
+  skip_if_not_installed("bit64")
+  con <- DBI::dbConnect(Kazam(), bigint = "character")
+  on.exit(DBI::dbDisconnect(con))
+  types <- function(name) kazam_client_table_columns(con@state$client, name)$types
+  value <- data.frame(
+    a = bit64::as.integer64(c("9007199254740993", NA)),
+    b = factor(c("x", "y"))
+  )
+
+  expect_warning(DBI::dbWriteTableArrow(con, "t", value), "beyond 2\\^53")
+  expect_identical(types("t"), c("BIGINT", "VARCHAR"))
+  expect_identical(
+    DBI::dbReadTable(con, "t"),
+    data.frame(a = c("9007199254740992", NA), b = c("x", "y"))
+  )
+
+  # All batches of a stream are appended.
+  batch <- function(x) nanoarrow::as_nanoarrow_array(data.frame(a = bit64::as.integer64(x)))
+  stream <- nanoarrow::basic_array_stream(list(batch(1), batch(2:3)))
+  DBI::dbCreateTableArrow(con, "u", stream, temporary = TRUE)
+  expect_identical(types("u"), "BIGINT")
+  expect_identical(DBI::dbAppendTableArrow(con, "u", stream), 3L)
+  expect_identical(DBI::dbReadTable(con, "u")$a, c("1", "2", "3"))
+
+  # Without bit64, the column type is the same, and the warning, too.
+  local_mocked_bindings(glue_has_bit64 = function() FALSE)
+  expect_warning(
+    DBI::dbWriteTableArrow(con, "t", value, overwrite = TRUE),
+    "beyond 2\\^53"
+  )
+  expect_identical(types("t"), c("BIGINT", "VARCHAR"))
+})
