@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbGetInfo
 #' @usage NULL
 dbGetInfo_KazamConnection <- function(dbObj, ...) {
-  testthat::skip("Not yet implemented: dbGetInfo(Connection)")
+  glue_connection_info(dbObj)
 }
 #' @rdname DBI
 #' @export

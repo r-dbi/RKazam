@@ -60,3 +60,15 @@ test_that("asking about a handle without a usable session id is not an error", {
     expect_silent(kazam_client_disconnect(con))
   }
 })
+
+test_that("the client asks the server for its version", {
+  con <- kazam_client_connect(":memory:")
+  expect_identical(kazam_client_server_version(con), kazam_server_version)
+  kazam_client_disconnect(con)
+})
+
+test_that("the client remembers the name of the database", {
+  con <- kazam_client_connect("test-client-dbname")
+  on.exit(kazam_client_disconnect(con))
+  expect_identical(kazam_client_dbname(con), "test-client-dbname")
+})
