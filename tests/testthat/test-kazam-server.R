@@ -89,3 +89,490 @@ test_that("the server reports its version", {
   expect_true(reply$ok)
   expect_identical(reply$version, kazam_server_version)
 })
+test_that("the tokenizer splits SQL into typed tokens", {
+  tokens <- kazam_sql_tokenize(
+    "SELECT 'it''s' AS \"a \"\"b\"\"\", 1.5e3, X'0A', ? <> $2::date;"
+  )
+  types <- vapply(tokens, function(t) t$type, character(1))
+  values <- vapply(tokens, function(t) t$value, character(1))
+  expect_identical(
+    types,
+    c(
+      "identifier",
+      "string",
+      "identifier",
+      "quoted",
+      "symbol",
+      "number",
+      "symbol",
+      "blob",
+      "symbol",
+      "param",
+      "symbol",
+      "param",
+      "symbol",
+      "identifier",
+      "symbol",
+      "end"
+    )
+  )
+  expect_identical(values[[2]], "it's")
+  expect_identical(values[[4]], "a \"b\"")
+  expect_identical(values[[6]], "1.5e3")
+  expect_identical(values[[12]], "$2")
+  expect_identical(
+    kazam_sql_tokenize("SELECT 'Müller'")[[2]]$value,
+    "Müller"
+  )
+})
+
+test_that("the tokenizer rejects unterminated text and stray characters", {
+  expect_error(
+    kazam_sql_tokenize("SELECT 'abc"),
+    "Unterminated",
+    class = "kazam_server_error"
+  )
+  expect_error(
+    kazam_sql_tokenize("SELECT #"),
+    "Syntax error",
+    class = "kazam_server_error"
+  )
+  expect_error(
+    kazam_sql_tokenize("SELECT X'0'"),
+    "blob",
+    class = "kazam_server_error"
+  )
+})
+
+test_that("the parser builds an AST with operator precedence", {
+  ast <- kazam_sql_parse("SELECT 1 + 2 * 3 AS x")
+  expect_identical(ast$kind, "query")
+  item <- ast$cores[[1]]$items[[1]]
+  expect_identical(item$name, "x")
+  expect_identical(item$expr$op, "+")
+  expect_identical(item$expr$right$op, "*")
+
+  ast <- kazam_sql_parse("SELECT a FROM t WHERE NOT a = 1 OR a IS NOT NULL")
+  where <- ast$cores[[1]]$where
+  expect_identical(where$op, "OR")
+  expect_identical(where$left$kind, "not")
+  expect_identical(where$right$kind, "is_null")
+  expect_true(where$right$negate)
+  expect_identical(
+    ast$cores[[1]]$from,
+    list(kind = "table", name = "t", alias = "t")
+  )
+})
+
+test_that("the parser counts placeholders", {
+  expect_identical(kazam_sql_parse("SELECT 1")$n_params, 0L)
+  expect_identical(kazam_sql_parse("SELECT ?, ? + 1")$n_params, 2L)
+  expect_identical(kazam_sql_parse("SELECT $2, $1")$n_params, 2L)
+})
+
+test_that("the parser reports invalid SQL", {
+  expect_identical(
+    kazam_test_query_error("SELLECT"),
+    "Syntax error at or near \"SELLECT\""
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT 1 +"),
+    "Syntax error at end of input"
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT 1 2"),
+    "Syntax error at or near \"2\""
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT date('x')"),
+    "Unknown function: date"
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT CAST(1 AS FOO)"),
+    "Unknown type: FOO"
+  )
+  expect_identical(
+    kazam_test_query_error("INSERT INTO t VALUES (1)"),
+    "Syntax error at or near \"INSERT\""
+  )
+})
+
+test_that("literals have the types of the Kazam dialect", {
+  rel <- kazam_test_query(
+    "SELECT 1 AS i, 10000000000 AS b, 1.5 AS d, 1e3 AS e, 'x' AS s, TRUE AS t, NULL AS n, X'0102' AS r"
+  )
+  expect_identical(rel$names, c("i", "b", "d", "e", "s", "t", "n", "r"))
+  expect_identical(
+    rel$types,
+    c(
+      "INTEGER",
+      "BIGINT",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "BOOLEAN",
+      "NULL",
+      "BLOB"
+    )
+  )
+  expect_identical(rel$columns[[1]], 1L)
+  expect_identical(rel$columns[[2]], 1e10)
+  expect_identical(rel$columns[[4]], 1000)
+  expect_identical(rel$columns[[6]], TRUE)
+  expect_identical(rel$columns[[8]], list(as.raw(1:2)))
+})
+
+test_that("unaliased columns are named after their SQL text", {
+  rel <- kazam_test_query("SELECT 1.5, 2.5 AS a, 1 + 2, x FROM (SELECT 1 AS x)")
+  expect_identical(rel$names, c("1.5", "a", "1 + 2", "x"))
+  rel <- kazam_test_query("SELECT 2.5 as\"with space\",6.5 as\"\"\"\"\"\"")
+  expect_identical(rel$names, c("with space", "\"\""))
+})
+
+test_that("expressions follow SQL semantics", {
+  rel <- kazam_test_query(
+    "SELECT -100 AS a, 7 % 3 AS b, 7 / 2 AS c, 'a' || 1 AS d, NULL AND FALSE AS e, NULL = NULL AS f, NOT (1 < 2) AS g"
+  )
+  expect_identical(
+    rel$columns,
+    list(-100L, 1L, 3.5, "a1", FALSE, NA, FALSE)
+  )
+  expect_identical(rel$types[1:4], c("INTEGER", "INTEGER", "DOUBLE", "VARCHAR"))
+  expect_identical(kazam_test_query("SELECT 1 / 0")$columns[[1]], NA_real_)
+  expect_match(kazam_test_query_error("SELECT 2147483647 + 1"), "Out of range")
+})
+
+test_that("CASE picks the first matching branch", {
+  rel <- kazam_test_query(
+    "SELECT CASE WHEN (1 = 2) THEN 1.5 WHEN 1 = 1 THEN 2 ELSE 3.5 END AS a, CASE 2 WHEN 1 THEN 'x' END AS b, CASE WHEN NULL THEN 1 ELSE 2 END AS c"
+  )
+  expect_identical(rel$columns, list(2, NA_character_, 2L))
+  expect_identical(rel$types, c("DOUBLE", "VARCHAR", "INTEGER"))
+})
+
+test_that("CAST converts to every Kazam type", {
+  rel <- kazam_test_query(paste(
+    "SELECT CAST('2015-01-02' AS DATE) AS d,",
+    "CAST('12:34:56' AS TIME) AS t,",
+    "CAST('2015-10-11 12:34:56' AS TIMESTAMP) AS ts,",
+    "CAST('2015-10-11 12:34:56+0100' AS TIMESTAMP) AS tz,",
+    "CAST(X'0001' AS BLOB) AS b1, CAST('\\x00a' AS BLOB) AS b2,",
+    "CAST(1 AS BOOLEAN) AS l1, CAST(0 AS BOOLEAN) AS l0,",
+    "CAST(1.6 AS INTEGER) AS i, CAST(1 AS BIGINT) AS bi, CAST('1.5' AS DOUBLE) AS x,",
+    "CAST(1.5 AS VARCHAR) AS s, '2020-12-22'::date AS dd"
+  ))
+  expect_identical(rel$columns[[1]], as.Date("2015-01-02"))
+  expect_identical(rel$columns[[2]], as.difftime(45296, units = "secs"))
+  expect_identical(
+    rel$columns[[3]],
+    as.POSIXct("2015-10-11 12:34:56", tz = "UTC")
+  )
+  expect_identical(
+    rel$columns[[4]],
+    as.POSIXct("2015-10-11 11:34:56", tz = "UTC")
+  )
+  expect_identical(rel$columns[[5]], list(as.raw(0:1)))
+  expect_identical(rel$columns[[6]], list(c(as.raw(0), charToRaw("a"))))
+  expect_identical(rel$columns[7:12], list(TRUE, FALSE, 2L, 1, 1.5, "1.5"))
+  expect_identical(rel$columns[[13]], as.Date("2020-12-22"))
+  expect_identical(
+    rel$types,
+    c(
+      "DATE",
+      "TIME",
+      "TIMESTAMP",
+      "TIMESTAMP",
+      "BLOB",
+      "BLOB",
+      "BOOLEAN",
+      "BOOLEAN",
+      "INTEGER",
+      "BIGINT",
+      "DOUBLE",
+      "VARCHAR",
+      "DATE"
+    )
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT CAST('x' AS DATE)"),
+    "Cannot convert 'x' to DATE"
+  )
+})
+
+test_that("current_date, current_time, and current_timestamp give the time of the query", {
+  before <- Sys.time()
+  rel <- kazam_test_query(
+    "SELECT current_date, current_time, current_timestamp"
+  )
+  expect_identical(rel$types, c("DATE", "TIME", "TIMESTAMP"))
+  expect_true(abs(as.numeric(rel$columns[[3]]) - as.numeric(before)) < 60)
+  expect_identical(rel$columns[[1]], as.Date(rel$columns[[3]]))
+})
+
+test_that("UNION combines types and removes duplicates, ORDER BY sorts", {
+  rel <- kazam_test_query(
+    "SELECT NULL AS a, 1 AS id UNION SELECT CAST('2015-01-01' AS DATE) AS a, 2 AS id"
+  )
+  expect_identical(rel$types, c("DATE", "INTEGER"))
+  expect_identical(rel$columns[[1]], as.Date(c(NA, "2015-01-01")))
+
+  rel <- kazam_test_query("SELECT 1.5 AS a UNION SELECT 2 UNION SELECT 1.5")
+  expect_identical(rel$columns[[1]], c(1.5, 2))
+  rel <- kazam_test_query("SELECT 1 AS a UNION ALL SELECT 1")
+  expect_identical(rel$columns[[1]], c(1L, 1L))
+
+  rel <- kazam_test_query(
+    "SELECT 1.5 AS a, 4.5 AS b UNION SELECT 2.5, 3.5 UNION SELECT NULL, 1 ORDER BY a DESC"
+  )
+  expect_identical(rel$columns[[1]], c(2.5, 1.5, NA))
+  rel <- kazam_test_query("SELECT 2 AS a UNION SELECT 1 ORDER BY 1")
+  expect_identical(rel$columns[[1]], 1:2)
+
+  expect_match(
+    kazam_test_query_error("SELECT 1 UNION SELECT 1, 2"),
+    "same number"
+  )
+})
+
+test_that("FROM a subquery and WHERE filter rows", {
+  rel <- kazam_test_query(
+    "SELECT * FROM (SELECT 1 AS a, 2 AS b) AS x WHERE (1 = 0)"
+  )
+  expect_identical(rel$names, c("a", "b"))
+  expect_identical(rel$nrow, 0L)
+  expect_identical(rel$columns, list(integer(), integer()))
+
+  rel <- kazam_test_query(
+    "SELECT x.a, b FROM (SELECT 1 AS a, 2 AS B) x WHERE NULL IS NULL"
+  )
+  expect_identical(rel$columns, list(1L, 2L))
+})
+
+test_that("unknown columns and tables are errors", {
+  expect_identical(
+    kazam_test_query_error("SELECT b FROM (SELECT 1 AS a)"),
+    "Column not found: b"
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT * FROM nope"),
+    "Table not found: nope"
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT ? + 1.0 AS a"),
+    "No value bound to parameter $1"
+  )
+})
+
+test_that("statements are prepared, executed, and finalized in a session", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+
+  reply <- kazam_server_request(
+    id,
+    list(op = "prepare", sql = "SELECT 1.5 AS a")
+  )
+  expect_true(reply$ok)
+  expect_identical(reply$n_params, 0L)
+  statement <- reply$statement
+
+  reply <- kazam_server_request(id, list(op = "execute", statement = statement))
+  expect_true(reply$ok)
+  expect_identical(reply$columns, list(names = "a", types = "DOUBLE"))
+  # The result is kept on the server, as a cursor before the first row.
+  session <- get(id, envir = kazam_server_sessions)
+  kept <- get(statement, envir = session$statements)
+  expect_identical(kept$result$columns, list(1.5))
+  expect_identical(kept$position, 0L)
+
+  expect_true(
+    kazam_server_request(id, list(op = "finalize", statement = statement))$ok
+  )
+  expect_false(exists(statement, envir = session$statements))
+  reply <- kazam_server_request(id, list(op = "execute", statement = statement))
+  expect_false(reply$ok)
+  expect_match(reply$message, "Unknown statement")
+
+  kazam_server_request(id, list(op = "close_session"))
+})
+
+test_that("SQL errors become error replies", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+  reply <- kazam_server_request(id, list(op = "prepare", sql = "SELLECT"))
+  expect_false(reply$ok)
+  expect_match(reply$message, "SELLECT")
+
+  statement <- kazam_server_request(
+    id,
+    list(op = "prepare", sql = "SELECT * FROM nope")
+  )$statement
+  reply <- kazam_server_request(id, list(op = "execute", statement = statement))
+  expect_false(reply$ok)
+  expect_identical(reply$message, "Table not found: nope")
+  kazam_server_request(id, list(op = "close_session"))
+
+  reply <- kazam_server_request(id, list(op = "prepare", sql = "SELECT 1"))
+  expect_false(reply$ok)
+  expect_match(reply$message, "not open")
+})
+
+test_that("a column of NULLs is reported as BOOLEAN", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+  statement <- kazam_server_request(
+    id,
+    list(op = "prepare", sql = "SELECT NULL AS a")
+  )$statement
+  reply <- kazam_server_request(id, list(op = "execute", statement = statement))
+  expect_identical(reply$columns$types, "BOOLEAN")
+  kazam_server_request(id, list(op = "close_session"))
+})
+test_that("ORDER BY sorts text by bytes, whatever the locale", {
+  old <- Sys.getlocale("LC_COLLATE")
+  on.exit(Sys.setlocale("LC_COLLATE", old))
+  suppressWarnings(Sys.setlocale("LC_COLLATE", "en_US.UTF-8"))
+  rel <- kazam_test_query(
+    "SELECT 'b' AS x UNION SELECT 'B' UNION SELECT 'a' ORDER BY x"
+  )
+  expect_identical(rel$columns[[1]], c("B", "a", "b"))
+})
+
+test_that("the tokenizer skips comments", {
+  expect_identical(kazam_test_query("SELECT 1--1")$columns, list(1L))
+  expect_identical(kazam_test_query("SELECT 1 -- c")$columns, list(1L))
+  expect_identical(
+    kazam_test_query("SELECT /* a\nb */ 2 AS x /**/")$columns,
+    list(2L)
+  )
+  expect_match(
+    kazam_test_query_error("SELECT 1 /* open"),
+    "Unterminated comment"
+  )
+})
+
+test_that("placeholder numbers must be in range", {
+  expect_identical(
+    kazam_test_query_error("SELECT $99999999999"),
+    "Invalid parameter number: $99999999999"
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT $0"),
+    "Invalid parameter number: $0"
+  )
+})
+
+test_that("a number must not run into a word, and SELECT * needs FROM", {
+  expect_identical(
+    kazam_test_query_error("SELECT 1e"),
+    "Syntax error at or near \"1e\""
+  )
+  expect_identical(
+    kazam_test_query_error("SELECT *"),
+    "SELECT * needs a FROM clause"
+  )
+})
+
+test_that("casts to whole numbers round halves away from zero", {
+  rel <- kazam_test_query(
+    "SELECT CAST(2.5 AS INTEGER), CAST(-1.5 AS INTEGER), CAST(-2.5 AS BIGINT), CAST(0.4 AS INTEGER)"
+  )
+  expect_identical(rel$columns, list(3L, -2L, -3, 0L))
+})
+
+test_that("a UNION of numbers and text gives text", {
+  rel <- kazam_test_query("SELECT 1 AS a UNION SELECT 'a'")
+  expect_identical(rel$types, "VARCHAR")
+  expect_identical(rel$columns[[1]], c("1", "a"))
+})
+
+test_that("times are validated, and dates are written with four-digit years", {
+  expect_match(
+    kazam_test_query_error("SELECT CAST('25:00:00' AS TIME)"),
+    "Cannot convert"
+  )
+  expect_match(
+    kazam_test_query_error("SELECT CAST('12:60' AS TIME)"),
+    "Cannot convert"
+  )
+  expect_match(
+    kazam_test_query_error("SELECT CAST('12:00:60' AS TIME)"),
+    "Cannot convert"
+  )
+  expect_identical(
+    kazam_test_query("SELECT CAST('24:00:00' AS TIME)")$columns[[1]],
+    as.difftime(86400, units = "secs")
+  )
+  rel <- kazam_test_query(paste(
+    "SELECT CAST(CAST('0099-01-02' AS DATE) AS VARCHAR),",
+    "CAST(CAST('0099-01-02 01:02:03' AS TIMESTAMP) AS VARCHAR)"
+  ))
+  expect_identical(rel$columns, list("0099-01-02", "0099-01-02 01:02:03"))
+})
+
+test_that("comparisons read text as a number, but UNION and CASE give text", {
+  rel <- kazam_test_query("SELECT '10' > 9 AS a, '1.0' = 1 AS b, 2 < '10' AS c")
+  expect_identical(rel$columns, list(TRUE, TRUE, TRUE))
+  rel <- kazam_test_query("SELECT CASE WHEN TRUE THEN 1 ELSE 'a' END AS a")
+  expect_identical(rel$types, "VARCHAR")
+  expect_identical(rel$columns, list("1"))
+})
+
+test_that("rounding is exact near one half", {
+  rel <- kazam_test_query(
+    "SELECT CAST(0.49999999999999994 AS INTEGER), CAST(-0.49999999999999994 AS INTEGER), CAST(0.5 AS INTEGER)"
+  )
+  expect_identical(rel$columns, list(0L, 0L, 1L))
+})
+
+test_that("24 is a valid hour only for the end of the day", {
+  expect_match(
+    kazam_test_query_error("SELECT CAST('24:00:01' AS TIME)"),
+    "Cannot convert"
+  )
+  expect_match(
+    kazam_test_query_error("SELECT CAST('24:01' AS TIME)"),
+    "Cannot convert"
+  )
+})
+test_that("comparisons of text with numbers compare doubles", {
+  rel <- kazam_test_query(
+    "SELECT '1.4' = 1 AS a, '1.5' > 1 AS b, '3000000000' > 5 AS c"
+  )
+  expect_identical(rel$columns, list(FALSE, TRUE, TRUE))
+  expect_identical(
+    kazam_test_query_error("SELECT 'abc' > 9"),
+    "Cannot convert 'abc' to DOUBLE"
+  )
+})
+
+test_that("comparisons with NULL are NULL", {
+  rel <- kazam_test_query(
+    "SELECT NULL = 1 AS a, 1 < NULL AS b, NULL = 'x' AS c, NULL <> NULL AS d"
+  )
+  expect_identical(rel$columns, list(NA, NA, NA, NA))
+})
+
+test_that("infinite values are out of range for whole numbers", {
+  expect_identical(kazam_sql_round(c(Inf, -Inf, NA, 2.5)), c(Inf, -Inf, NA, 3))
+  expect_match(
+    kazam_test_query_error("SELECT CAST(1e400 AS INTEGER)"),
+    "Out of range"
+  )
+})
+
+test_that("24:00 is the end of the day, but nothing after it", {
+  expect_identical(
+    kazam_test_query("SELECT CAST('24:00' AS TIME)")$columns[[1]],
+    as.difftime(86400, units = "secs")
+  )
+  expect_match(
+    kazam_test_query_error("SELECT CAST('24:00:00.5' AS TIME)"),
+    "Cannot convert"
+  )
+})

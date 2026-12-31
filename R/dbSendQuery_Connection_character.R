@@ -7,9 +7,14 @@ dbSendQuery_KazamConnection_character <- function(conn, statement, ..., params =
     testthat::skip("Not yet implemented: dbSendQuery(params = )")
   }
 
-  # TODO: Implement, remove skip() call
-  testthat::skip("Not yet implemented: dbSendQuery()")
-  KazamResult(connection = conn, statement = statement)
+  if (!is.character(statement) || length(statement) != 1 || is.na(statement)) {
+    stop("`statement` must be a single string.", call. = FALSE)
+  }
+  KazamResult(
+    connection = conn,
+    statement = statement,
+    state = glue_send_query(conn, statement)
+  )
 }
 #' @rdname DBI
 #' @export
