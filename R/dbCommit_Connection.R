@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbCommit
 #' @usage NULL
 dbCommit_KazamConnection <- function(conn, ...) {
-  testthat::skip("Not yet implemented: dbCommit(Connection)")
+  glue_commit(conn)
 }
 #' @rdname DBI
 #' @export
