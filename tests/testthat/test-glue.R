@@ -531,6 +531,19 @@ test_that("params = binds right away, also for statements", {
   expect_silent(dbClearResult(dbSendQuery(con, "SELECT 1")))
 })
 
+test_that("a statement is finalized if a warning about `params` ends the call", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  # Like `options(warn = 2)`, the handler leaves dbSendQuery() at the warning.
+  message <- tryCatch(
+    dbSendQuery(con, "SELECT ?", params = list(factor("a"))),
+    warning = conditionMessage
+  )
+  expect_match(message, "Factors")
+  session <- get(con@state$client$session, envir = kazam_server_sessions)
+  expect_identical(ls(session$statements), character())
+})
+
 test_that("a failed dbBind() does not keep the count of the previous one", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))

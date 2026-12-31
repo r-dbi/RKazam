@@ -134,7 +134,8 @@ glue_client <- function(conn) {
 # The statement is prepared, then executed right away,
 # with the values in `params` if given, see glue_bind_statement().
 # Without `params`, a statement with placeholders waits for values from dbBind().
-# A statement that fails to execute is finalized, so that the server forgets it.
+# A statement that does not get to execute is finalized, so that the server forgets it:
+# on.exit() also covers a warning or an interrupt that ends the call.
 glue_send_query <- function(conn, statement, params = NULL) {
   client <- glue_client(conn)
 
@@ -150,19 +151,14 @@ glue_send_query <- function(conn, statement, params = NULL) {
   }
 
   stmt <- kazam_client_prepare(client, statement)
-  if (!is.null(params) || kazam_client_n_params(stmt) == 0) {
-    tryCatch(
-      if (is.null(params)) {
-        kazam_client_execute(stmt)
-      } else {
-        glue_bind_statement(stmt, params)
-      },
-      error = function(e) {
-        kazam_client_finalize(stmt)
-        stop(e)
-      }
-    )
+  success <- FALSE
+  on.exit(if (!success) kazam_client_finalize(stmt))
+  if (!is.null(params)) {
+    glue_bind_statement(stmt, params)
+  } else if (kazam_client_n_params(stmt) == 0) {
+    kazam_client_execute(stmt)
   }
+  success <- TRUE
 
   state <- glue_new_state()
   state$statement <- stmt
