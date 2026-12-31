@@ -206,6 +206,7 @@ kazam_client_unfetch <- function(stmt, n) {
     list(op = "move_back", statement = stmt$id, n = n)
   )
   stmt$completed <- FALSE
+  stmt$row_count <- stmt$row_count - as.integer(n)
   invisible(stmt)
 }
 

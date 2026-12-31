@@ -132,6 +132,7 @@ test_that("rows given back are fetched again", {
   kazam_client_fetch(stmt, -1)
   kazam_client_unfetch(stmt, 1)
   expect_false(stmt$completed)
+  expect_identical(kazam_client_row_count(stmt), 1L)
   expect_identical(kazam_client_fetch(stmt, -1)$columns, list(2L))
   expect_true(stmt$completed)
   kazam_client_finalize(stmt)

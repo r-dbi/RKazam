@@ -202,8 +202,10 @@ test_that("rows are fetched again if the warning about them is an error", {
   # Like `options(warn = 2)`, the handler leaves dbFetch() at the warning.
   message <- tryCatch(DBI::dbFetch(res, 1), warning = conditionMessage)
   expect_match(message, "2\\^53")
+  expect_identical(DBI::dbGetRowCount(res), 1L)
   expect_warning(rows <- DBI::dbFetch(res), "2\\^53")
   expect_identical(rows$a, c(2^53, 3))
+  expect_identical(DBI::dbGetRowCount(res), 3L)
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
 
