@@ -38,3 +38,24 @@ kazam_client_request <- function(session, request) {
 kazam_client_types <- function() {
   kazam_client_request(NULL, list(op = "types"))$types
 }
+
+# Connections ------------------------------------------------------------------
+
+# Like PQconnectdb() in libpq or sqlite3_open() in SQLite,
+# connecting returns a handle that later calls pass back to the client.
+# The server opens a session for the connection and replies with its id,
+# the only thing the client needs to remember to address the session,
+# much like a socket in a real client library.
+# The handle is an environment so that closing it later
+# is seen by everyone who holds it.
+kazam_client_connect <- function(dbname) {
+  reply <- kazam_client_request(
+    NULL,
+    list(op = "open_session", dbname = dbname)
+  )
+  con <- new.env(parent = emptyenv())
+  con$dbname <- dbname
+  con$session <- reply$session
+  class(con) <- "kazam_connection"
+  con
+}

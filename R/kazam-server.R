@@ -29,17 +29,70 @@ kazam_server_types <- list(
   TIMESTAMP = structure(double(), class = c("POSIXct", "POSIXt"), tzone = "UTC")
 )
 
+# Databases --------------------------------------------------------------------
+
+# The registry of databases, keyed by name.
+# Like files on disk, a database outlives the connections to it,
+# and all connections that open the same name share the same database.
+# The special name ":memory:" gives each connection a private database
+# that is not registered, as in SQLite and duckdb.
+kazam_server_databases <- new.env(parent = emptyenv())
+
+# A database is an environment that will hold its tables,
+# so that changes made through one session are seen by the others.
+kazam_server_new_database <- function() {
+  database <- new.env(parent = emptyenv())
+  database$tables <- new.env(parent = emptyenv())
+  database
+}
+
+kazam_server_database <- function(dbname) {
+  if (dbname == ":memory:") {
+    return(kazam_server_new_database())
+  }
+  if (!exists(dbname, envir = kazam_server_databases, inherits = FALSE)) {
+    assign(dbname, kazam_server_new_database(), envir = kazam_server_databases)
+  }
+  get(dbname, envir = kazam_server_databases, inherits = FALSE)
+}
+
+# Sessions ---------------------------------------------------------------------
+
+# A session is the server side of a connection.
+# It points to its database and will hold what belongs to the connection only,
+# such as temporary tables and the state of a transaction.
+# Clients address a session by its id, a string handed out on opening.
+kazam_server_sessions <- new.env(parent = emptyenv())
+kazam_server_counter <- new.env(parent = emptyenv())
+kazam_server_counter$last <- 0
+
+kazam_server_open_session <- function(dbname) {
+  kazam_server_counter$last <- kazam_server_counter$last + 1
+  id <- paste0("session-", kazam_server_counter$last)
+
+  session <- new.env(parent = emptyenv())
+  session$id <- id
+  session$dbname <- dbname
+  session$database <- kazam_server_database(dbname)
+  session$temp_tables <- new.env(parent = emptyenv())
+  assign(id, session, envir = kazam_server_sessions)
+
+  list(ok = TRUE, session = id)
+}
+
 # Wire protocol ----------------------------------------------------------------
 
 # The single entry point of the server.
-# `session` identifies the connection that sends the request;
-# requests that do not depend on a connection, such as "types", accept NULL.
+# `session` is the id of the session that sends the request;
+# requests that do not depend on a session, such as "types" and "open_session",
+# accept NULL.
 # Every reply carries `ok`, and an error reply also carries `message`,
 # so that the client decides how to report errors.
 kazam_server_request <- function(session, request) {
   switch(
     request$op,
     types = list(ok = TRUE, types = names(kazam_server_types)),
+    open_session = kazam_server_open_session(request$dbname),
     list(ok = FALSE, message = paste0("Unknown request: ", request$op))
   )
 }

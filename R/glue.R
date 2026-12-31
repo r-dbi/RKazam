@@ -29,6 +29,40 @@ glue_driver_info <- function(drv) {
   )
 }
 
+# State -----------------------------------------------------------------------
+
+# A DBI object keeps everything that changes over its lifetime,
+# such as the client handle, in an environment in its `state` slot.
+# Environments are not copied when an S4 object is modified,
+# so every copy of a connection sees the same state.
+glue_new_state <- function() {
+  new.env(parent = emptyenv())
+}
+
+# Called from the initialize() methods of the classes with a `state` slot.
+# Without it, all objects created with a bare `new()` would share one environment,
+# the default value of the slot in the class prototype.
+# Only that environment is replaced:
+# an object that is initialized again, or copied with `new(class, object)`,
+# keeps its state, and so stays linked to the original.
+glue_fresh_state <- function(object) {
+  prototype <- methods::getClass(class(object))@prototype
+  if (identical(object@state, attr(prototype, "state"))) {
+    object@state <- glue_new_state()
+  }
+  object
+}
+
+# Connection ------------------------------------------------------------------
+
+# Opens a client connection to the database and keeps its handle
+# in a new state environment for the KazamConnection object.
+glue_connect <- function(dbname) {
+  state <- glue_new_state()
+  state$client <- kazam_client_connect(dbname)
+  state
+}
+
 # Data types ------------------------------------------------------------------
 
 # Maps an R object to the name of a Kazam SQL type.
@@ -73,7 +107,10 @@ glue_data_type <- function(obj) {
     "TIME"
   } else if (inherits(obj, c("POSIXct", "POSIXlt"))) {
     "TIMESTAMP"
-  } else if (is.list(obj) && all(vapply(obj, function(x) is.null(x) || is.raw(x), logical(1)))) {
+  } else if (
+    is.list(obj) &&
+      all(vapply(obj, function(x) is.null(x) || is.raw(x), logical(1)))
+  ) {
     "BLOB"
   } else if (is.logical(obj)) {
     "BOOLEAN"
@@ -85,7 +122,8 @@ glue_data_type <- function(obj) {
     "VARCHAR"
   } else {
     stop(
-      "Can't map an object of class ", paste(class(obj), collapse = "/"),
+      "Can't map an object of class ",
+      paste(class(obj), collapse = "/"),
       " to a Kazam SQL type.",
       call. = FALSE
     )
