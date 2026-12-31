@@ -28,3 +28,12 @@ test_that("R types map to Kazam SQL types", {
   expect_error(glue_data_type(NULL), "Kazam SQL type")
   expect_error(glue_data_type(list(1)), "Kazam SQL type")
 })
+
+test_that("a connection maps R types like the driver", {
+  con <- DBI::dbConnect(Kazam())
+  expect_identical(DBI::dbDataType(con, 1L), "INTEGER")
+  expect_identical(
+    DBI::dbDataType(con, data.frame(a = 1L, b = "x")),
+    DBI::dbDataType(Kazam(), data.frame(a = 1L, b = "x"))
+  )
+})
