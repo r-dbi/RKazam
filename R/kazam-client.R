@@ -123,6 +123,14 @@ kazam_client_dbname <- function(con) {
   con$dbname
 }
 
+# Like the ".tables" command of the sqlite3 shell,
+# lists the tables that the connection sees, its temporary tables included,
+# with their names as the server stores them.
+# The server reads its catalog, so no SQL is needed.
+kazam_client_tables <- function(con) {
+  kazam_client_request(con$session, list(op = "tables"))$tables
+}
+
 # Statements -------------------------------------------------------------------
 
 # Like PQprepare() in libpq or sqlite3_prepare_v2() in SQLite,

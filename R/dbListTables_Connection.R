@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbListTables
 #' @usage NULL
 dbListTables_KazamConnection <- function(conn, ...) {
-  testthat::skip("Not yet implemented: dbListTables(Connection)")
+  glue_list_tables(conn)
 }
 #' @rdname DBI
 #' @export
