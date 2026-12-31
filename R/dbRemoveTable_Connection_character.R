@@ -5,6 +5,13 @@
 dbRemoveTable_KazamConnection_character <- function(conn, name, ...,
                                                     temporary = FALSE,
                                                     fail_if_missing = TRUE) {
+  if (!is.logical(temporary) || length(temporary) != 1L || is.na(temporary)) {
+    stop("`temporary` must be a logical scalar")
+  }
+  if (!is.logical(fail_if_missing) || length(fail_if_missing) != 1L || is.na(fail_if_missing)) {
+    stop("`fail_if_missing` must be a logical scalar")
+  }
+
   name <- dbQuoteIdentifier(conn, name)
 
   sql <- paste0(
