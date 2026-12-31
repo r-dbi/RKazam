@@ -1,7 +1,8 @@
 #' @rdname DBI
 #' @inheritParams DBI::dbConnect
 #' @param dbname The name of the database.
-#'   Connections to the same name share the same database.
+#'   Connections to the same name share the same database,
+#'   which lives in memory as long as the R process.
 #'   The default, `":memory:"`, gives each connection a private database of its own.
 #' @param bigint How to return 64-bit integers:
 #'   `"numeric"` (the default), which warns for values of 2^53 or more
@@ -33,7 +34,7 @@ dbConnect_KazamDriver <- function(
       call. = FALSE
     )
   }
-  if (bigint == "integer64" && !requireNamespace("bit64", quietly = TRUE)) {
+  if (bigint == "integer64" && !glue_has_bit64()) {
     stop("`bigint = \"integer64\"` needs the bit64 package.", call. = FALSE)
   }
   KazamConnection(dbname, glue_connect(dbname, bigint))
