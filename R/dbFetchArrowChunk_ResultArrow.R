@@ -2,8 +2,8 @@
 #' @inheritParams DBI::dbFetchArrowChunk
 #' @usage NULL
 dbFetchArrowChunk_KazamResultArrow <- function(res, ...) {
-  # TODO: Implement, remove skip() call
-  testthat::skip("Not yet implemented: dbFetchArrowChunk(ResultArrow)")
+  # The next chunk of rows, as one array: see glue_fetch_arrow_chunk().
+  glue_fetch_arrow_chunk(res)
 }
 #' @rdname DBI
 #' @export
