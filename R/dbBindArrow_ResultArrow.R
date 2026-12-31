@@ -2,8 +2,7 @@
 #' @inheritParams DBI::dbBindArrow
 #' @usage NULL
 dbBindArrow_KazamResultArrow <- function(res, params, ...) {
-  # TODO: Implement, remove skip() call
-  testthat::skip("Not yet implemented: dbBindArrow(ResultArrow)")
+  glue_bind_arrow(res, params)
 }
 #' @rdname DBI
 #' @export

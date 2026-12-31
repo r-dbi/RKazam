@@ -19,6 +19,7 @@ Imports:
     testthat
 Suggests: 
     bit64,
+    blob,
     covr,
     DBItest (>= 1.8.2),
     knitr,
@@ -40,7 +41,9 @@ Collate:
     'Connection.R'
     'Result.R'
     'ResultArrow.R'
+    'dbAppendTableArrow_Connection.R'
     'dbBegin_Connection.R'
+    'dbBindArrow_Result.R'
     'dbBindArrow_ResultArrow.R'
     'dbBind_Result.R'
     'dbBind_ResultArrow.R'
@@ -49,6 +52,7 @@ Collate:
     'dbColumnInfo_Result.R'
     'dbCommit_Connection.R'
     'dbConnect_Driver.R'
+    'dbCreateTableArrow_Connection.R'
     'dbDataType_Connection.R'
     'dbDataType_Driver.R'
     'dbDataType_Driver_list.R'
