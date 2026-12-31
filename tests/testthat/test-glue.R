@@ -865,3 +865,108 @@ test_that("dbSendQueryArrow() runs the query like dbSendQuery(), in its own resu
   expect_null(con@state$result)
   expect_warning(DBI::dbClearResult(res), "already been cleared")
 })
+
+test_that("dbFetchArrow() returns all remaining rows as an Arrow stream", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbSendQueryArrow(
+    con,
+    paste(
+      "SELECT 1 AS i, 1.5 AS d, 'x' AS s, TRUE AS b,",
+      "CAST('2020-01-01' AS DATE) AS dt, CAST('10:00:00.123456' AS TIME) AS tm,",
+      "CAST('2020-01-01 10:00:00' AS TIMESTAMP) AS ts,",
+      "CAST(X'0102' AS BLOB) AS bl, CAST(12345678901 AS BIGINT) AS bi"
+    )
+  )
+  stream <- DBI::dbFetchArrow(res)
+  formats <- vapply(
+    nanoarrow::infer_nanoarrow_schema(stream)$children,
+    function(x) x$format,
+    character(1)
+  )
+  # BIGINT is a 64-bit integer, although the connection returns numeric.
+  expect_identical(
+    unname(formats),
+    c("i", "g", "u", "b", "tdD", "ttu", "tsu:UTC", "z", "l")
+  )
+  df <- as.data.frame(stream)
+  expect_identical(df$i, 1L)
+  # Microseconds survive.
+  expect_equal(as.numeric(df$tm), 36000.123456)
+  expect_equal(as.numeric(df$bi), 12345678901)
+  # Nothing is left: a second fetch returns zero rows with the same columns.
+  expect_identical(dim(as.data.frame(DBI::dbFetchArrow(res))), c(0L, 9L))
+  DBI::dbClearResult(res)
+  expect_error(DBI::dbFetchArrow(res), "cleared")
+})
+
+test_that("dbFetchArrow() takes Arrow types from the column types, not the data", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TABLE t (b BLOB, i BIGINT)")
+  formats <- function(stream) {
+    children <- nanoarrow::infer_nanoarrow_schema(stream)$children
+    unname(vapply(children, function(x) x$format, character(1)))
+  }
+
+  # Zero rows: nothing to infer a type from.
+  stream <- DBI::dbGetQueryArrow(con, "SELECT * FROM t")
+  expect_identical(formats(stream), c("z", "l"))
+
+  # Only NULL blobs.
+  DBI::dbExecute(con, "INSERT INTO t VALUES (NULL, NULL)")
+  stream <- DBI::dbGetQueryArrow(con, "SELECT * FROM t")
+  expect_identical(formats(stream), c("z", "l"))
+  df <- as.data.frame(stream)
+  expect_identical(nrow(df), 1L)
+  expect_null(df$b[[1]])
+  expect_true(is.na(df$i))
+})
+
+test_that("dbFetchArrow() turns BIGINT values outside the int64 range into NA", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TABLE t (i BIGINT)")
+  DBI::dbAppendTable(con, "t", data.frame(i = c(1, -2^63, 2^63, -2^64)))
+  stream <- suppressWarnings(DBI::dbGetQueryArrow(con, "SELECT * FROM t"))
+  out <- suppressWarnings(as.data.frame(stream)$i)
+  expect_equal(as.numeric(out), c(1, -2^63, NA, NA))
+})
+
+test_that("dbFetchArrow() turns infinite dates and times into NA", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  time <- as.POSIXct(c(Inf, -Inf, 1e14, 0), origin = "1970-01-01", tz = "UTC")
+  date <- as.Date(c(Inf, -Inf, 1e10, 0), origin = "1970-01-01")
+  res <- DBI::dbSendQueryArrow(
+    con,
+    "SELECT ? AS time, ? AS date, ? AS day",
+    params = list(time, date, as.difftime(c(Inf, -Inf, 1e14, 0), units = "secs"))
+  )
+  expect_no_warning(df <- as.data.frame(DBI::dbFetchArrow(res)))
+  DBI::dbClearResult(res)
+  expect_equal(as.double(df$time), c(NA, NA, NA, 0))
+  expect_equal(as.double(df$date), c(NA, NA, NA, 0))
+  expect_equal(as.double(df$day), c(NA, NA, NA, 0))
+})
+
+test_that("a failing dbWriteTableArrow() changes nothing", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  old <- data.frame(a = 1:3)
+  DBI::dbWriteTableArrow(con, "t", old)
+  # The first batch is fine, the second is not.
+  batch <- function(x) nanoarrow::as_nanoarrow_array(data.frame(a = x))
+  bad <- nanoarrow::basic_array_stream(list(batch("1"), batch("x")))
+  expect_error(DBI::dbWriteTableArrow(con, "t", bad, append = TRUE), "Cannot convert")
+  expect_identical(DBI::dbReadTable(con, "t"), old)
+  # The new table cannot be created, because column names ignore case.
+  twice <- data.frame(b = 1L, B = 2L)
+  expect_error(DBI::dbWriteTableArrow(con, "t", twice, overwrite = TRUE), "Duplicate")
+  expect_identical(DBI::dbReadTable(con, "t"), old)
+})

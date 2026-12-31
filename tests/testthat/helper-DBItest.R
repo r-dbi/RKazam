@@ -34,10 +34,23 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # not as the full decimal representation these tests expect
     "roundtrip_64_bit_character",
     "append_roundtrip_64_bit_character",
-    # TODO: Remove when dbFetchArrow() is implemented:
-    # the test skips there without clearing its result,
-    # which stays open on the shared connection, and the next test warns
-    "arrow_send_query_trivial",
+    # nanoarrow keeps timestamps in microseconds as 64-bit integers:
+    # before version 0.10.0, converting those after the year 2255 to POSIXct (a double)
+    # warned about a possible loss of precision, both in dbAppendTableArrow()
+    # and when the table is read back
+    if (
+      requireNamespace("nanoarrow", quietly = TRUE) &&
+        utils::packageVersion("nanoarrow") < "0.10.0"
+    ) {
+      c(
+        "arrow_write_table_arrow_roundtrip_timestamp_extended",
+        "arrow_append_table_arrow_roundtrip_timestamp_extended"
+      )
+    },
+    # TODO: Remove when dbIsValid(ResultArrow) is implemented:
+    # the test skips there, its second result stays open
+    # on the shared connection, and the next test warns
+    "arrow_send_query_only_one_result_set",
     # TODO: Remove when dbGetRowsAffected(ResultArrow) is implemented:
     # the test skips there without clearing its result,
     # and the next test warns

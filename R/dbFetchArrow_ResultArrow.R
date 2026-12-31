@@ -2,8 +2,8 @@
 #' @inheritParams DBI::dbFetchArrow
 #' @usage NULL
 dbFetchArrow_KazamResultArrow <- function(res, ...) {
-  # TODO: Implement, remove skip() call
-  testthat::skip("Not yet implemented: dbFetchArrow(ResultArrow)")
+  # All remaining rows, as one stream: see glue_fetch_arrow().
+  glue_fetch_arrow(res)
 }
 #' @rdname DBI
 #' @export
