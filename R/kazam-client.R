@@ -177,10 +177,12 @@ kazam_client_bind <- function(stmt, params) {
     list(op = "bind", statement = stmt$id, params = params)
   )
   # The result of an earlier execution is gone:
-  # nothing has been fetched from the next one yet.
+  # nothing has been fetched from the next one yet,
+  # and what it changes stays unknown if it fails.
   stmt$columns <- NULL
   stmt$completed <- FALSE
   stmt$row_count <- 0L
+  stmt$rows_affected <- NA_integer_
   invisible(stmt)
 }
 

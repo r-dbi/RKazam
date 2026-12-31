@@ -531,6 +531,18 @@ test_that("params = binds right away, also for statements", {
   expect_silent(dbClearResult(dbSendQuery(con, "SELECT 1")))
 })
 
+test_that("a failed dbBind() does not keep the count of the previous one", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a INTEGER)")
+  res <- dbSendStatement(con, "INSERT INTO t VALUES (?)")
+  dbBind(res, list(1:3))
+  expect_identical(dbGetRowsAffected(res), 3L)
+  expect_error(dbBind(res, list("x")), "Cannot convert")
+  expect_identical(dbGetRowsAffected(res), NA_integer_)
+  dbClearResult(res)
+})
+
 test_that("logical values compare with numbers as 0 and 1", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
