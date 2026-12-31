@@ -752,3 +752,87 @@ test_that("dbCommit() makes the transaction's changes visible to others", {
   dbDisconnect(con)
   expect_error(dbCommit(con), "closed")
 })
+
+test_that("dbRollback() discards the transaction's changes", {
+  con <- dbConnect(Kazam(), dbname = "kazam-test-dbRollback")
+  on.exit({
+    if (dbIsValid(con)) {
+      dbDisconnect(con)
+    }
+  })
+  expect_error(dbRollback(con), "No transaction is active")
+  dbBegin(con)
+  dbWriteTable(con, "t", data.frame(a = 1L))
+  rolled_back <- withVisible(dbRollback(con))
+  expect_identical(rolled_back, list(value = TRUE, visible = FALSE))
+  expect_false(dbExistsTable(con, "t"))
+  expect_error(dbRollback(con), "No transaction is active")
+  # dbWithTransaction() from DBI now works, too.
+  expect_error(
+    dbWithTransaction(con, {
+      dbWriteTable(con, "t", data.frame(a = 1L))
+      stop("oops")
+    }),
+    "oops"
+  )
+  expect_false(dbExistsTable(con, "t"))
+  dbDisconnect(con)
+  expect_error(dbRollback(con), "closed")
+})
+
+test_that("a failing dbWriteTable() changes nothing", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  old <- data.frame(a = 1:3)
+  bad <- data.frame(a = c("1", "x"))
+  types <- c(a = "INTEGER")
+  dbWriteTable(con, "t", old)
+
+  # The old table is still there.
+  expect_error(
+    dbWriteTable(con, "t", bad, overwrite = TRUE, field.types = types),
+    "Cannot convert"
+  )
+  expect_identical(dbReadTable(con, "t"), old)
+
+  # The first row of the new data is not.
+  expect_error(dbWriteTable(con, "t", bad, append = TRUE), "Cannot convert")
+  expect_identical(dbReadTable(con, "t"), old)
+
+  # Nor is a new table.
+  expect_error(dbWriteTable(con, "u", bad, field.types = types), "Cannot convert")
+  expect_false(dbExistsTable(con, "u"))
+
+  # No transaction is left open.
+  expect_error(dbRollback(con), "No transaction")
+})
+
+test_that("dbWriteTable() rolls back if a warning ends it", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  old <- data.frame(a = 1:3)
+  dbWriteTable(con, "t", old)
+  dbSendQuery(con, "SELECT 1")
+  # Like `options(warn = 2)`, the handler leaves dbWriteTable() at the warning.
+  message <- tryCatch(
+    dbWriteTable(con, "t", data.frame(b = 1), overwrite = TRUE),
+    warning = conditionMessage
+  )
+  expect_match(message, "previous result")
+  expect_error(dbRollback(con), "No transaction")
+  expect_identical(dbReadTable(con, "t"), old)
+})
+
+test_that("dbWriteTable() takes part in the caller's transaction", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbBegin(con)
+  dbWriteTable(con, "t", data.frame(a = 1:3))
+  expect_error(
+    dbWriteTable(con, "u", data.frame(a = "x"), field.types = c(a = "INTEGER")),
+    "Cannot convert"
+  )
+  # The transaction is still the caller's to end.
+  dbRollback(con)
+  expect_identical(dbListTables(con), character())
+})
