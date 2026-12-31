@@ -174,7 +174,15 @@ glue_fetch <- function(res, n) {
   chunk <- kazam_client_fetch(stmt, n)
 
   bigint <- res@connection@state$bigint
+  # Converting may warn, see glue_bigint(), and `options(warn = 2)` turns
+  # the warning into an error: the caller then has not seen the rows,
+  # so they go back for the next fetch instead of being lost.
+  # A client that cannot go back would keep them in the state of the result.
+  converted <- FALSE
+  on.exit(if (!converted) kazam_client_unfetch(stmt, chunk$nrow))
   columns <- Map(glue_column, chunk$types, chunk$columns, list(bigint))
+  converted <- TRUE
+
   # A data frame built by hand, because data.frame() would split
   # a list column of blobs into many columns.
   structure(

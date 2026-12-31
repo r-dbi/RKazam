@@ -222,4 +222,6 @@ Fix the first failure in a run before looking at the others.
    implement `dbFetch()` through `glue_fetch()`, which turns the chunk of rows that `kazam_client_fetch()` returns into a data frame of the R types that DBI asks for.
    The server answers a `fetch` request with the next rows of the statement's cursor, and with zero rows of the same types once it is exhausted;
    the new `bigint` argument of `dbConnect()` decides how BIGINT values, stored as doubles, are returned.
+   If the conversion fails or its warning is turned into an error, `kazam_client_unfetch()` gives the rows back for the next fetch:
+   the server moves the cursor back when it gets a `move_back` request.
    The skip arg `data_64_bit_lossless` is added, because doubles cannot hold all 64-bit integers.

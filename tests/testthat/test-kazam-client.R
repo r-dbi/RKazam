@@ -123,3 +123,17 @@ test_that("the client fetches rows of an executed statement", {
   expect_error(kazam_client_fetch(stmt, -1), "finalized")
   kazam_client_disconnect(con)
 })
+
+test_that("rows given back are fetched again", {
+  con <- kazam_client_connect(":memory:")
+  on.exit(kazam_client_disconnect(con))
+  stmt <- kazam_client_prepare(con, "SELECT 1 AS a UNION ALL SELECT 2")
+  kazam_client_execute(stmt)
+  kazam_client_fetch(stmt, -1)
+  kazam_client_unfetch(stmt, 1)
+  expect_false(stmt$completed)
+  expect_identical(kazam_client_fetch(stmt, -1)$columns, list(2L))
+  expect_true(stmt$completed)
+  kazam_client_finalize(stmt)
+  expect_error(kazam_client_unfetch(stmt, 1), "finalized")
+})

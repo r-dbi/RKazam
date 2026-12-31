@@ -189,6 +189,20 @@ kazam_client_fetch <- function(stmt, n) {
   )
 }
 
+# Like ungetc() in C, undoes the last fetch, which delivered `n` rows:
+# the server moves its cursor back, and the next fetch gets the rows again.
+kazam_client_unfetch <- function(stmt, n) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  kazam_client_request(
+    stmt$connection$session,
+    list(op = "move_back", statement = stmt$id, n = n)
+  )
+  stmt$completed <- FALSE
+  invisible(stmt)
+}
+
 # Like PQclear() in libpq or sqlite3_finalize() in SQLite,
 # finalizing tells the server to forget the statement and its result.
 # The handle can no longer be used afterwards, and finalizing it again,

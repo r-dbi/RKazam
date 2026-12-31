@@ -192,6 +192,21 @@ test_that("dbFetch() returns data frames of the types DBI asks for", {
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
 
+test_that("rows are fetched again if the warning about them is an error", {
+  con <- DBI::dbConnect(Kazam())
+  res <- DBI::dbSendQuery(
+    con,
+    "SELECT 1 AS a UNION ALL SELECT 9007199254740993 UNION ALL SELECT 3"
+  )
+  expect_identical(DBI::dbFetch(res, 1)$a, 1)
+  # Like `options(warn = 2)`, the handler leaves dbFetch() at the warning.
+  message <- tryCatch(DBI::dbFetch(res, 1), warning = conditionMessage)
+  expect_match(message, "2\\^53")
+  expect_warning(rows <- DBI::dbFetch(res), "2\\^53")
+  expect_identical(rows$a, c(2^53, 3))
+  expect_warning(DBI::dbDisconnect(con), "open result")
+})
+
 test_that("dbFetch() fetches partially and checks `n`", {
   con <- DBI::dbConnect(Kazam())
   res <- DBI::dbSendQuery(
