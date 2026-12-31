@@ -35,11 +35,18 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     "roundtrip_64_bit_character",
     "append_roundtrip_64_bit_character",
     # nanoarrow keeps timestamps in microseconds as 64-bit integers:
-    # converting those after the year 2255 to POSIXct (a double) warns
-    # about a possible loss of precision, both in DBI's default
-    # dbAppendTableArrow() and when the table is read back
-    "arrow_write_table_arrow_roundtrip_timestamp_extended",
-    "arrow_append_table_arrow_roundtrip_timestamp_extended",
+    # before version 0.10.0, converting those after the year 2255 to POSIXct (a double)
+    # warned about a possible loss of precision, both in dbAppendTableArrow()
+    # and when the table is read back
+    if (
+      requireNamespace("nanoarrow", quietly = TRUE) &&
+        utils::packageVersion("nanoarrow") < "0.10.0"
+    ) {
+      c(
+        "arrow_write_table_arrow_roundtrip_timestamp_extended",
+        "arrow_append_table_arrow_roundtrip_timestamp_extended"
+      )
+    },
     # TODO: Remove when dbIsValid(ResultArrow) is implemented:
     # the test skips there, its second result stays open
     # on the shared connection, and the next test warns
