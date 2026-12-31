@@ -953,3 +953,20 @@ test_that("dbFetchArrow() turns infinite dates and times into NA", {
   expect_equal(as.double(df$date), c(NA, NA, NA, 0))
   expect_equal(as.double(df$day), c(NA, NA, NA, 0))
 })
+
+test_that("a failing dbWriteTableArrow() changes nothing", {
+  skip_if_not_installed("nanoarrow")
+  con <- DBI::dbConnect(Kazam())
+  on.exit(DBI::dbDisconnect(con))
+  old <- data.frame(a = 1:3)
+  DBI::dbWriteTableArrow(con, "t", old)
+  # The first batch is fine, the second is not.
+  batch <- function(x) nanoarrow::as_nanoarrow_array(data.frame(a = x))
+  bad <- nanoarrow::basic_array_stream(list(batch("1"), batch("x")))
+  expect_error(DBI::dbWriteTableArrow(con, "t", bad, append = TRUE), "Cannot convert")
+  expect_identical(DBI::dbReadTable(con, "t"), old)
+  # The new table cannot be created, because column names ignore case.
+  twice <- data.frame(b = 1L, B = 2L)
+  expect_error(DBI::dbWriteTableArrow(con, "t", twice, overwrite = TRUE), "Duplicate")
+  expect_identical(DBI::dbReadTable(con, "t"), old)
+})

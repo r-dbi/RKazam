@@ -86,6 +86,7 @@ Collate:
     'dbSendQueryArrow_Connection.R'
     'dbSendQuery_Connection_character.R'
     'dbSendStatement_Connection_character.R'
+    'dbWriteTableArrow_Connection.R'
     'dbWriteTable_Connection_character_data.frame.R'
     'glue.R'
     'kazam-client.R'
