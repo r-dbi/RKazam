@@ -39,3 +39,47 @@ test_that("the server reports whether a session is open", {
   )
   expect_false(kazam_server_request(NULL, list(op = "session_status"))$open)
 })
+
+test_that("the server rejects a bad database name with an error reply", {
+  for (dbname in list(NULL, NA_character_, c("a", "b"), 1)) {
+    reply <- kazam_server_request(
+      NULL,
+      list(op = "open_session", dbname = dbname)
+    )
+    expect_false(reply$ok)
+    expect_match(reply$message, "database name")
+  }
+})
+
+test_that("asking about an empty or missing session id is not an error", {
+  expect_false(kazam_server_request("", list(op = "session_status"))$open)
+  expect_false(
+    kazam_server_request(NA_character_, list(op = "session_status"))$open
+  )
+})
+
+test_that("closing a session removes it from the server", {
+  n <- length(kazam_server_sessions)
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = ":memory:")
+  )$session
+  expect_true(kazam_server_request(id, list(op = "close_session"))$ok)
+  expect_false(kazam_server_request(id, list(op = "session_status"))$open)
+  expect_length(kazam_server_sessions, n)
+  # Closing again is allowed.
+  expect_true(kazam_server_request(id, list(op = "close_session"))$ok)
+})
+
+test_that("a named database outlives its sessions", {
+  id <- kazam_server_request(
+    NULL,
+    list(op = "open_session", dbname = "test-outlives")
+  )$session
+  database <- get(id, envir = kazam_server_sessions)$database
+  kazam_server_request(id, list(op = "close_session"))
+  expect_identical(
+    get("test-outlives", envir = kazam_server_databases),
+    database
+  )
+})

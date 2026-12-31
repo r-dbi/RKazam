@@ -32,3 +32,31 @@ test_that("only the handle that the client opened is open", {
   rm(list = con$session, envir = kazam_server_sessions)
   expect_false(kazam_client_is_open(con))
 })
+
+test_that("disconnecting closes the session and releases the socket", {
+  n <- length(kazam_client_sockets)
+  con <- kazam_client_connect(":memory:")
+  expect_length(kazam_client_sockets, n + 1)
+  kazam_client_disconnect(con)
+  expect_length(kazam_client_sockets, n)
+  expect_false(kazam_client_is_open(con))
+  expect_false(
+    kazam_client_request(con$session, list(op = "session_status"))$open
+  )
+})
+
+test_that("a copy of a handle does not close the connection", {
+  con <- kazam_client_connect(":memory:")
+  kazam_client_disconnect(unserialize(serialize(con, NULL)))
+  expect_true(kazam_client_is_open(con))
+  kazam_client_disconnect(con)
+})
+
+test_that("asking about a handle without a usable session id is not an error", {
+  con <- structure(new.env(), class = "kazam_connection")
+  for (session in list(NULL, "", NA_character_, c("a", "b"))) {
+    con$session <- session
+    expect_false(kazam_client_is_open(con))
+    expect_silent(kazam_client_disconnect(con))
+  }
+})
