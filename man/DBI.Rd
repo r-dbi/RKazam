@@ -16,6 +16,7 @@
 %   R/dbIsValid_Driver.R, R/dbIsValid_Result.R, R/dbIsValid_ResultArrow.R,
 %   R/dbListFields_Connection_Id.R, R/dbListFields_Connection_character.R,
 %   R/dbListObjects_Connection.R, R/dbListTables_Connection.R,
+%   R/dbQuoteIdentifier_Connection_Id.R,
 %   R/dbQuoteIdentifier_Connection_character.R,
 %   R/dbQuoteString_Connection_character.R, R/dbQuote_Connection_SQL.R,
 %   R/dbRemoveTable_Connection_character.R, R/dbRollback_Connection.R,
@@ -104,6 +105,8 @@
 \alias{dbListObjects,KazamConnection-method}
 \alias{dbListTables_KazamConnection}
 \alias{dbListTables,KazamConnection-method}
+\alias{dbQuoteIdentifier_KazamConnection_Id}
+\alias{dbQuoteIdentifier,KazamConnection,Id-method}
 \alias{dbQuoteIdentifier_KazamConnection_character}
 \alias{dbQuoteIdentifier,KazamConnection,character-method}
 \alias{dbQuoteString_KazamConnection_character}
@@ -213,6 +216,8 @@
 
 \S4method{dbListTables}{KazamConnection}(conn, ...)
 
+\S4method{dbQuoteIdentifier}{KazamConnection,Id}(conn, x, ...)
+
 \S4method{dbQuoteIdentifier}{KazamConnection,character}(conn, x, ...)
 
 \S4method{dbQuoteString}{KazamConnection,character}(conn, x, ...)
@@ -266,7 +271,8 @@ For \code{dbBindArrow()}, values as a nanoarrow stream, with one column per quer
 or an existing \link[DBI:DBIConnection-class]{DBI::DBIConnection} object (in order to clone an existing connection).}
 
 \item{dbname}{The name of the database.
-Connections to the same name share the same database.
+Connections to the same name share the same database,
+which lives in memory as long as the R process.
 The default, \code{":memory:"}, gives each connection a private database of its own.}
 
 \item{bigint}{How to return 64-bit integers:
@@ -328,3 +334,12 @@ If \code{NA} will add rows names if they are characters, otherwise will ignore.}
 \description{
 Implementations of pure virtual functions defined in the \code{DBI} package.
 }
+\section{dbWriteTable()}{
+
+Removing the old table, creating the new one, and inserting the rows
+happen in one transaction, so that a failure changes nothing.
+If the caller has already started a transaction, they are a part of it:
+after an error, or a warning that ends the call, such as with \code{options(warn = 2)},
+the table may be missing or incomplete until the caller rolls back.
+}
+

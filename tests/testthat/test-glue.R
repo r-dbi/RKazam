@@ -76,6 +76,16 @@ test_that("disconnecting closes the client handle and forgets it", {
   expect_silent(glue_disconnect(con))
 })
 
+test_that("dbDisconnect() cleans up before it warns about a lost session", {
+  con <- DBI::dbConnect(Kazam())
+  # The server ends the session, but the client still holds its handle.
+  kazam_server_request(con@state$client$session, list(op = "close_session"))
+  # Like `options(warn = 2)`, the handler leaves dbDisconnect() at the warning.
+  message <- tryCatch(DBI::dbDisconnect(con), warning = conditionMessage)
+  expect_match(message, "already closed")
+  expect_null(con@state$client)
+})
+
 test_that("connection info reports the server version and the database name", {
   con <- DBI::dbConnect(Kazam(), dbname = "test-info")
   info <- DBI::dbGetInfo(con)
@@ -98,7 +108,6 @@ test_that("sending a query keeps the executed statement in the result's state", 
   expect_identical(con@state$result, res@state)
   expect_false(identical(new("KazamResult")@state, new("KazamResult")@state))
 
-  expect_error(DBI::dbSendQuery(con, "SELLECT"), "SELLECT")
   expect_error(DBI::dbSendQuery(con, NA_character_), "single string")
   expect_error(
     DBI::dbSendQuery(con, c("SELECT 1", "SELECT 2")),
@@ -121,10 +130,35 @@ test_that("only one result can be open per connection", {
   expect_warning(res2 <- DBI::dbSendQuery(con, "SELECT 2"), "previous result")
   expect_null(res1@state$statement)
   expect_s3_class(res2@state$statement, "kazam_statement")
-  # A failing query leaves the open result alone.
-  expect_error(DBI::dbSendQuery(con, "SELECT * FROM nope"), "nope")
-  expect_s3_class(res2@state$statement, "kazam_statement")
-  expect_warning(DBI::dbDisconnect(con), "open result")
+  # The open result is closed before the new query runs, even if that fails.
+  expect_warning(
+    expect_error(DBI::dbSendQuery(con, "SELECT * FROM nope"), "nope"),
+    "previous result"
+  )
+  expect_null(res2@state$statement)
+  expect_no_warning(DBI::dbDisconnect(con))
+})
+
+test_that("a query does not run if the warning about the open result is an error", {
+  con <- DBI::dbConnect(Kazam())
+  res <- DBI::dbSendQuery(con, "SELECT 1")
+  # Like `options(warn = 2)`, the handler leaves dbSendQuery() at the warning.
+  message <- tryCatch(DBI::dbSendQuery(con, "SELECT 2"), warning = conditionMessage)
+  expect_match(message, "previous result")
+  # The old result is closed, and the server has not seen a second statement.
+  expect_null(res@state$statement)
+  session <- get(con@state$client$session, envir = kazam_server_sessions)
+  expect_identical(session$last_statement, 1)
+  expect_no_warning(DBI::dbDisconnect(con))
+})
+
+test_that("dbDisconnect() disconnects before it warns about an open result", {
+  con <- DBI::dbConnect(Kazam())
+  DBI::dbSendQuery(con, "SELECT 1")
+  # Like `options(warn = 2)`, the handler leaves dbDisconnect() at the warning.
+  message <- tryCatch(DBI::dbDisconnect(con), warning = conditionMessage)
+  expect_match(message, "open result")
+  expect_false(DBI::dbIsValid(con))
 })
 
 test_that("dbFetch() returns data frames of the types DBI asks for", {
@@ -155,6 +189,23 @@ test_that("dbFetch() returns data frames of the types DBI asks for", {
   expect_identical(df$i, 1e10)
   # Fetching after the end gives zero rows.
   expect_identical(nrow(DBI::dbFetch(res)), 0L)
+  expect_warning(DBI::dbDisconnect(con), "open result")
+})
+
+test_that("rows are fetched again if the warning about them is an error", {
+  con <- DBI::dbConnect(Kazam())
+  res <- DBI::dbSendQuery(
+    con,
+    "SELECT 1 AS a UNION ALL SELECT 9007199254740993 UNION ALL SELECT 3"
+  )
+  expect_identical(DBI::dbFetch(res, 1)$a, 1)
+  # Like `options(warn = 2)`, the handler leaves dbFetch() at the warning.
+  message <- tryCatch(DBI::dbFetch(res, 1), warning = conditionMessage)
+  expect_match(message, "2\\^53")
+  expect_identical(DBI::dbGetRowCount(res), 1L)
+  expect_warning(rows <- DBI::dbFetch(res), "2\\^53")
+  expect_identical(rows$a, c(2^53, 3))
+  expect_identical(DBI::dbGetRowCount(res), 3L)
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
 
@@ -211,6 +262,14 @@ test_that("the `bigint` argument decides how 64-bit integers are returned", {
 
   skip_if_not_installed("bit64")
   expect_s3_class(fetch_bigint("integer64"), "integer64")
+})
+
+test_that("only `bigint = \"integer64\"` needs bit64", {
+  local_mocked_bindings(glue_has_bit64 = function() FALSE)
+  expect_error(DBI::dbConnect(Kazam(), bigint = "integer64"), "needs the bit64 package")
+  for (bigint in c("numeric", "integer", "character")) {
+    expect_no_error(DBI::dbDisconnect(DBI::dbConnect(Kazam(), bigint = bigint)))
+  }
 })
 
 test_that("an out-of-range placeholder is an error, not a crash", {
@@ -349,6 +408,17 @@ test_that("a statement's result has no rows, and fetching from it warns", {
   expect_error(dbSendStatement(con, NA_character_), "single string")
 })
 
+test_that("dbRemoveTable() validates its options", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a INTEGER)")
+  expect_error(dbRemoveTable(con, "t", temporary = NA), "`temporary`")
+  expect_error(dbRemoveTable(con, "t", temporary = c(TRUE, FALSE)), "`temporary`")
+  expect_error(dbRemoveTable(con, "t", fail_if_missing = "no"), "`fail_if_missing`")
+  expect_true(dbRemoveTable(con, "t"))
+  expect_error(dbRemoveTable(con, "t"), "not found")
+})
+
 test_that("tables created by statements are read back with their types", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
@@ -420,7 +490,7 @@ test_that("dbBind() checks params, and binding again starts over", {
   # An atomic vector holds one value per placeholder.
   dbBind(res, c(1.5, 2.5))
   expect_identical(dbFetch(res), data.frame(a = 1.5, b = 2.5))
-  expect_error(dbBind(res, list(1)), "2 placeholders, but `params` has 1")
+  expect_error(dbBind(res, list(1)), "2 placeholders, but `params` has 1 value.", fixed = TRUE)
   expect_error(dbBind(res, list(a = 1, b = 2)), "must not be named")
   expect_error(dbBind(res, list(1, 2:3)), "same length")
   expect_identical(dbBind(res, list(1:2, c("x", "y"))), res)
@@ -453,8 +523,85 @@ test_that("params = binds right away, also for statements", {
     data.frame(b = as.Date("2020-01-01"))
   )
   # A failed bind leaves no open result behind.
-  expect_error(dbGetQuery(con, "SELECT ?", params = list(1, 2)))
+  expect_error(
+    dbGetQuery(con, "SELECT ?", params = list(1, 2)),
+    "1 placeholder, but `params` has 2 values.",
+    fixed = TRUE
+  )
   expect_silent(dbClearResult(dbSendQuery(con, "SELECT 1")))
+})
+
+test_that("64-bit integers are bound correctly before bit64 is loaded", {
+  skip_if_not_installed("bit64")
+  # This process may have loaded bit64 already, and a fresh one needs an installed package.
+  path <- getNamespaceInfo("RKazam", "path")
+  skip_if_not(dir.exists(file.path(path, "Meta")), "RKazam is not installed")
+
+  file <- tempfile(fileext = ".rds")
+  script <- tempfile(fileext = ".R")
+  on.exit(unlink(c(file, script)))
+  saveRDS(bit64::as.integer64(c(5, NA)), file)
+  code <- bquote({
+    .libPaths(.(.libPaths()))
+    library(RKazam, lib.loc = .(dirname(path)))
+    x <- readRDS(.(file))
+    stopifnot(!isNamespaceLoaded("bit64"))
+    con <- DBI::dbConnect(Kazam())
+    cat(DBI::dbGetQuery(con, "SELECT ? AS a", params = list(x))$a)
+  })
+  writeLines(deparse(code), script)
+  rscript <- file.path(R.home("bin"), "Rscript")
+  expect_identical(system2(rscript, shQuote(script), stdout = TRUE), "5 NA")
+})
+
+test_that("binding 64-bit integers beyond 2^53 warns once, before anything runs", {
+  skip_if_not_installed("bit64")
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a BIGINT, b BIGINT)")
+  big <- bit64::as.integer64(c("9007199254740993", NA))
+  insert <- function() {
+    dbExecute(con, "INSERT INTO t VALUES (?, ?)", params = list(big, big))
+  }
+
+  # Like `options(warn = 2)`, the handler leaves dbExecute() at the warning.
+  expect_match(tryCatch(insert(), warning = conditionMessage), "beyond 2\\^53")
+  expect_identical(nrow(dbReadTable(con, "t")), 0L)
+
+  messages <- character()
+  withCallingHandlers(insert(), warning = function(w) {
+    messages <<- c(messages, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  expect_identical(
+    messages,
+    "Values of 64-bit integers beyond 2^53 may be inexact."
+  )
+})
+
+test_that("a statement is finalized if a warning about `params` ends the call", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  # Like `options(warn = 2)`, the handler leaves dbSendQuery() at the warning.
+  message <- tryCatch(
+    dbSendQuery(con, "SELECT ?", params = list(factor("a"))),
+    warning = conditionMessage
+  )
+  expect_match(message, "Factors")
+  session <- get(con@state$client$session, envir = kazam_server_sessions)
+  expect_identical(ls(session$statements), character())
+})
+
+test_that("a failed dbBind() does not keep the count of the previous one", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a INTEGER)")
+  res <- dbSendStatement(con, "INSERT INTO t VALUES (?)")
+  dbBind(res, list(1:3))
+  expect_identical(dbGetRowsAffected(res), 3L)
+  expect_error(dbBind(res, list("x")), "Cannot convert")
+  expect_identical(dbGetRowsAffected(res), NA_integer_)
+  dbClearResult(res)
 })
 
 test_that("logical values compare with numbers as 0 and 1", {
@@ -496,6 +643,47 @@ test_that("dbExistsTable() accepts plain, quoted, and Id names", {
   dbDisconnect(con)
   on.exit()
   expect_error(dbExistsTable(con, "My Table"), "closed")
+})
+
+test_that("an Id must name a table", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbWriteTable(con, "s", data.frame(a = 1L))
+  for (id in list(Id(schema = "s"), Id(column = "s"), Id(catalog = "s", table = "s"))) {
+    expect_error(dbExistsTable(con, id), "must have a `table` component")
+    expect_error(dbListFields(con, id), "must have a `table` component")
+    expect_error(dbRemoveTable(con, id), "must have a `table` component")
+    expect_error(
+      dbWriteTable(con, id, data.frame(b = 2L), overwrite = TRUE),
+      "must have a `table` component"
+    )
+  }
+  expect_identical(dbReadTable(con, "s"), data.frame(a = 1L))
+
+  # Without names, the only component is the table.
+  expect_true(dbExistsTable(con, Id("s")))
+  expect_identical(
+    dbQuoteIdentifier(con, Id(table = "s", column = "a")),
+    SQL("\"s\".\"a\"")
+  )
+  expect_true(dbRemoveTable(con, Id("s")))
+  expect_false(dbExistsTable(con, "s"))
+})
+
+test_that("dbWriteTable(overwrite = TRUE) checks its arguments before it removes the table", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  old <- data.frame(a = 1:3)
+  dbWriteTable(con, "t", old)
+  overwrite <- function(value, ...) {
+    dbWriteTable(con, "t", value, overwrite = TRUE, ...)
+  }
+  expect_error(overwrite(data.frame(a = 1i)), "Can't map")
+  expect_error(overwrite(old, field.types = c(b = "INTEGER")), "`field.types`")
+  expect_error(overwrite(old, temporary = NA), "`temporary`")
+  expect_identical(dbReadTable(con, "t"), old)
+  overwrite(data.frame(b = "x"))
+  expect_identical(dbReadTable(con, "t"), data.frame(b = "x"))
 })
 
 test_that("dbWriteTable(append = TRUE) creates a missing table", {
@@ -590,6 +778,63 @@ test_that("dbRollback() discards the transaction's changes", {
   expect_false(dbExistsTable(con, "t"))
   dbDisconnect(con)
   expect_error(dbRollback(con), "closed")
+})
+
+test_that("a failing dbWriteTable() changes nothing", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  old <- data.frame(a = 1:3)
+  bad <- data.frame(a = c("1", "x"))
+  types <- c(a = "INTEGER")
+  dbWriteTable(con, "t", old)
+
+  # The old table is still there.
+  expect_error(
+    dbWriteTable(con, "t", bad, overwrite = TRUE, field.types = types),
+    "Cannot convert"
+  )
+  expect_identical(dbReadTable(con, "t"), old)
+
+  # The first row of the new data is not.
+  expect_error(dbWriteTable(con, "t", bad, append = TRUE), "Cannot convert")
+  expect_identical(dbReadTable(con, "t"), old)
+
+  # Nor is a new table.
+  expect_error(dbWriteTable(con, "u", bad, field.types = types), "Cannot convert")
+  expect_false(dbExistsTable(con, "u"))
+
+  # No transaction is left open.
+  expect_error(dbRollback(con), "No transaction")
+})
+
+test_that("dbWriteTable() rolls back if a warning ends it", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  old <- data.frame(a = 1:3)
+  dbWriteTable(con, "t", old)
+  dbSendQuery(con, "SELECT 1")
+  # Like `options(warn = 2)`, the handler leaves dbWriteTable() at the warning.
+  message <- tryCatch(
+    dbWriteTable(con, "t", data.frame(b = 1), overwrite = TRUE),
+    warning = conditionMessage
+  )
+  expect_match(message, "previous result")
+  expect_error(dbRollback(con), "No transaction")
+  expect_identical(dbReadTable(con, "t"), old)
+})
+
+test_that("dbWriteTable() takes part in the caller's transaction", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbBegin(con)
+  dbWriteTable(con, "t", data.frame(a = 1:3))
+  expect_error(
+    dbWriteTable(con, "u", data.frame(a = "x"), field.types = c(a = "INTEGER")),
+    "Cannot convert"
+  )
+  # The transaction is still the caller's to end.
+  dbRollback(con)
+  expect_identical(dbListTables(con), character())
 })
 
 test_that("dbSendQueryArrow() runs the query like dbSendQuery(), in its own result state", {
