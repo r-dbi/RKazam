@@ -669,6 +669,22 @@ test_that("an Id must name a table", {
   expect_false(dbExistsTable(con, "s"))
 })
 
+test_that("dbWriteTable(overwrite = TRUE) checks its arguments before it removes the table", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  old <- data.frame(a = 1:3)
+  dbWriteTable(con, "t", old)
+  overwrite <- function(value, ...) {
+    dbWriteTable(con, "t", value, overwrite = TRUE, ...)
+  }
+  expect_error(overwrite(data.frame(a = 1i)), "Can't map")
+  expect_error(overwrite(old, field.types = c(b = "INTEGER")), "`field.types`")
+  expect_error(overwrite(old, temporary = NA), "`temporary`")
+  expect_identical(dbReadTable(con, "t"), old)
+  overwrite(data.frame(b = "x"))
+  expect_identical(dbReadTable(con, "t"), data.frame(b = "x"))
+})
+
 test_that("dbWriteTable(append = TRUE) creates a missing table", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
