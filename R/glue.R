@@ -53,13 +53,21 @@ glue_fresh_state <- function(object) {
   object
 }
 
+# Whether bit64 is installed: it holds 64-bit integers exactly, but is only suggested.
+# A function of its own, so that tests can pretend that it is missing.
+glue_has_bit64 <- function() {
+  requireNamespace("bit64", quietly = TRUE)
+}
+
 # Connection ------------------------------------------------------------------
 
 # Opens a client connection to the database and keeps its handle
 # in a new state environment for the KazamConnection object.
-glue_connect <- function(dbname) {
+glue_connect <- function(dbname, bigint = "numeric") {
   state <- glue_new_state()
   state$client <- kazam_client_connect(dbname)
+  # How to return 64-bit integers, see glue_column().
+  state$bigint <- bigint
   state
 }
 
@@ -153,6 +161,94 @@ glue_send_query <- function(conn, statement) {
   state$statement <- stmt
   conn@state$result <- state
   state
+}
+
+# Fetches the next `n` rows of a result as a data frame;
+# `n = -1` or `n = Inf` fetches all remaining rows.
+# The client sends the columns in the storage of the server,
+# the glue turns each one into the R type that DBI asks for,
+# see glue_column() below.
+glue_fetch <- function(res, n) {
+  stmt <- res@state$statement
+  if (is.null(stmt)) {
+    stop("The result has been cleared.", call. = FALSE)
+  }
+  # The client knows nothing about Inf: a negative number means "all rows".
+  if (is.infinite(n)) {
+    n <- -1
+  }
+  chunk <- kazam_client_fetch(stmt, n)
+
+  bigint <- res@connection@state$bigint
+  # Converting may warn, see glue_bigint(), and `options(warn = 2)` turns
+  # the warning into an error: the caller then has not seen the rows,
+  # so they go back for the next fetch instead of being lost.
+  # A client that cannot go back would keep them in the state of the result.
+  converted <- FALSE
+  on.exit(if (!converted) kazam_client_unfetch(stmt, chunk$nrow))
+  columns <- Map(glue_column, chunk$types, chunk$columns, list(bigint))
+  converted <- TRUE
+
+  # A data frame built by hand, because data.frame() would split
+  # a list column of blobs into many columns.
+  structure(
+    unname(columns),
+    names = chunk$names,
+    row.names = .set_row_names(chunk$nrow),
+    class = "data.frame"
+  )
+}
+
+# Converts a column of a Kazam type to the R type that DBI asks for.
+# Most types are stored by the server just as DBI wants them.
+# A time of day becomes an hms object, which is a difftime in seconds
+# that prints as a time.
+# BIGINT is stored as a double; the `bigint` argument of dbConnect()
+# decides what the user sees:
+#
+# | `bigint`    | R type                                        |
+# |-------------|-----------------------------------------------|
+# | "numeric"   | numeric (the default), warns if not exact     |
+# | "integer"   | integer, NA for values out of range           |
+# | "integer64" | integer64 from the bit64 package              |
+# | "character" | character, the decimal representation         |
+glue_column <- function(type, x, bigint = "numeric") {
+  switch(
+    type,
+    TIME = structure(
+      as.numeric(x),
+      units = "secs",
+      class = c("hms", "difftime")
+    ),
+    BIGINT = glue_bigint(x, bigint),
+    x
+  )
+}
+
+glue_bigint <- function(x, bigint) {
+  switch(
+    bigint,
+    numeric = {
+      # Doubles are exact only up to 2^53:
+      # beyond that, the value the server stored may differ from the one sent.
+      if (any(abs(x) >= 2^53, na.rm = TRUE)) {
+        warning(
+          "Values of 64-bit integers beyond 2^53 may be inexact.",
+          call. = FALSE
+        )
+      }
+      x
+    },
+    # The DBI specification asks to "always return as integer, silently overflow":
+    # values out of the range of R's 32-bit integers become NA without a warning.
+    integer = suppressWarnings(as.integer(x)),
+    integer64 = bit64::as.integer64(x),
+    character = ifelse(
+      is.na(x),
+      NA_character_,
+      formatC(x, format = "f", digits = 0)
+    )
+  )
 }
 
 # Closes the open result of a connection, if any.
