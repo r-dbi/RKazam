@@ -143,6 +143,9 @@ kazam_client_prepare <- function(con, sql) {
   stmt$id <- reply$statement
   stmt$n_params <- reply$n_params
   stmt$columns <- NULL
+  # Nothing has been fetched yet, so the client cannot know
+  # whether rows remain: only a fetch that reaches the end sets this.
+  stmt$completed <- FALSE
   class(stmt) <- "kazam_statement"
   stmt
 }
@@ -201,6 +204,18 @@ kazam_client_unfetch <- function(stmt, n) {
   )
   stmt$completed <- FALSE
   invisible(stmt)
+}
+
+# Like SQLITE_DONE from sqlite3_step() in SQLite,
+# reports whether the server has sent the last row of the statement's result.
+# The client answers from what the last fetch told it, without a round trip,
+# so the answer is FALSE until a fetch reaches the end,
+# even for a result without rows.
+kazam_client_has_completed <- function(stmt) {
+  if (is.null(stmt$id)) {
+    stop("The statement has been finalized.", call. = FALSE)
+  }
+  stmt$completed
 }
 
 # Like PQclear() in libpq or sqlite3_finalize() in SQLite,
