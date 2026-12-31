@@ -332,4 +332,4 @@ and every later `dbBegin()` on that connection fails.
 27. [#166](https://github.com/r-dbi/RKazam/pull/166):
    implement `dbSendQueryArrow()` through the same `glue_send_query()` as `dbSendQuery()`, also for `params =`, so that an Arrow result runs the same client statement and only fetching will differ.
    `KazamResultArrow` gets a `state` slot from the glue, which `dbClearResult()` shares with data frame results;
-   two Arrow tests that now skip with an open result are skipped by default until `dbFetchArrow()` and `dbBind()` for Arrow results.
+   three Arrow tests that now skip with an open result are skipped by default until `dbFetchArrow()`, and `dbGetRowsAffected()` and `dbBind()` for Arrow results.
