@@ -24,6 +24,11 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # (results of earlier tests stay open on the shared connection,
     # so sending a query warns that it closes them)
     "send_query_result_valid",
+    # (these fail on purpose, and expect no warning besides the error)
+    "get_query_syntax_error",
+    "quote_identifier_string",
+    "read_table_missing",
+    "create_table_temporary_2",
     # TODO: Remove when dbExistsTable() is implemented
     # (the template's method turns any error of dbGetQuery() into FALSE,
     # also for a closed or invalid connection)

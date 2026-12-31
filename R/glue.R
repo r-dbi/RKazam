@@ -126,6 +126,18 @@ glue_client <- function(conn) {
 # A statement that fails to execute is finalized, so that the server forgets it.
 glue_send_query <- function(conn, statement) {
   client <- glue_client(conn)
+
+  # DBI allows only one open result per connection:
+  # the previous one is closed, with a warning.
+  # This comes before anything else, because `options(warn = 2)` turns the warning
+  # into an error, and the caller then expects that the new statement has not run.
+  if (glue_close_result_of(conn)) {
+    warning(
+      "Closing the previous result set, only one can be open at a time.",
+      call. = FALSE
+    )
+  }
+
   stmt <- kazam_client_prepare(client, statement)
   if (kazam_client_n_params(stmt) == 0) {
     tryCatch(
@@ -134,15 +146,6 @@ glue_send_query <- function(conn, statement) {
         kazam_client_finalize(stmt)
         stop(e)
       }
-    )
-  }
-
-  # DBI allows only one open result per connection:
-  # the previous one is closed, with a warning.
-  if (glue_close_result_of(conn)) {
-    warning(
-      "Closing the previous result set, only one can be open at a time.",
-      call. = FALSE
     )
   }
 

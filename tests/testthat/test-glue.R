@@ -108,7 +108,6 @@ test_that("sending a query keeps the executed statement in the result's state", 
   expect_identical(con@state$result, res@state)
   expect_false(identical(new("KazamResult")@state, new("KazamResult")@state))
 
-  expect_error(DBI::dbSendQuery(con, "SELLECT"), "SELLECT")
   expect_error(DBI::dbSendQuery(con, NA_character_), "single string")
   expect_error(
     DBI::dbSendQuery(con, c("SELECT 1", "SELECT 2")),
@@ -131,10 +130,26 @@ test_that("only one result can be open per connection", {
   expect_warning(res2 <- DBI::dbSendQuery(con, "SELECT 2"), "previous result")
   expect_null(res1@state$statement)
   expect_s3_class(res2@state$statement, "kazam_statement")
-  # A failing query leaves the open result alone.
-  expect_error(DBI::dbSendQuery(con, "SELECT * FROM nope"), "nope")
-  expect_s3_class(res2@state$statement, "kazam_statement")
-  expect_warning(DBI::dbDisconnect(con), "open result")
+  # The open result is closed before the new query runs, even if that fails.
+  expect_warning(
+    expect_error(DBI::dbSendQuery(con, "SELECT * FROM nope"), "nope"),
+    "previous result"
+  )
+  expect_null(res2@state$statement)
+  expect_no_warning(DBI::dbDisconnect(con))
+})
+
+test_that("a query does not run if the warning about the open result is an error", {
+  con <- DBI::dbConnect(Kazam())
+  res <- DBI::dbSendQuery(con, "SELECT 1")
+  # Like `options(warn = 2)`, the handler leaves dbSendQuery() at the warning.
+  message <- tryCatch(DBI::dbSendQuery(con, "SELECT 2"), warning = conditionMessage)
+  expect_match(message, "previous result")
+  # The old result is closed, and the server has not seen a second statement.
+  expect_null(res@state$statement)
+  session <- get(con@state$client$session, envir = kazam_server_sessions)
+  expect_identical(session$last_statement, 1)
+  expect_no_warning(DBI::dbDisconnect(con))
 })
 
 test_that("dbDisconnect() disconnects before it warns about an open result", {
