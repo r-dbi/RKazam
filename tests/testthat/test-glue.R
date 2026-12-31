@@ -838,6 +838,8 @@ test_that("dbWriteTable() takes part in the caller's transaction", {
 })
 
 test_that("dbSendQueryArrow() runs the query like dbSendQuery(), in its own result state", {
+  # DBI's Arrow generics need nanoarrow, which is only suggested.
+  skip_if_not_installed("nanoarrow")
   con <- DBI::dbConnect(Kazam())
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbSendQueryArrow(con, "SELECT 1 AS a")
