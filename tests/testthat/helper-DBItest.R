@@ -20,12 +20,9 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # The Arrow methods need nanoarrow, which is only suggested;
     # the "stream_bind" tests call dbBindArrow() for an ordinary result
     if (!requireNamespace("nanoarrow", quietly = TRUE)) c(".*arrow.*", "stream_bind_.*"),
-    # TODO: Remove when dbIsValid(Result) is implemented
-    # (the test skips before clearing its second result, which then stays open
-    # on the shared connection, and the next query warns that it closes it)
-    "send_query_only_one_result_set",
     # TODO: Remove when dbGetRowsAffected() is implemented
-    # (same reason: the test skips before clearing its result)
+    # (the test skips before clearing its result, which then stays open
+    # on the shared connection, and the next query warns that it closes it)
     "send_query_immediate",
     # TODO: Remove when dbExistsTable() is implemented
     # (the template's method turns any error of dbGetQuery() into FALSE,
