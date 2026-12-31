@@ -76,15 +76,18 @@ glue_connection_is_valid <- function(conn) {
 glue_disconnect <- function(conn) {
   client <- conn@state$client
   if (!is.null(client)) {
+    had_open_result <- glue_close_result_of(conn)
+    kazam_client_disconnect(client)
+    conn@state$client <- NULL
     # DBI asks for a warning if a result is still open, as a hint to clear it.
-    if (glue_close_result_of(conn)) {
+    # It comes last, because `options(warn = 2)` turns it into an error,
+    # which must not keep the connection open.
+    if (had_open_result) {
       warning(
         "There is an open result set, which is now closed.",
         call. = FALSE
       )
     }
-    kazam_client_disconnect(client)
-    conn@state$client <- NULL
   }
   invisible(conn)
 }

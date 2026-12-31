@@ -137,6 +137,15 @@ test_that("only one result can be open per connection", {
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
 
+test_that("dbDisconnect() disconnects before it warns about an open result", {
+  con <- DBI::dbConnect(Kazam())
+  DBI::dbSendQuery(con, "SELECT 1")
+  # Like `options(warn = 2)`, the handler leaves dbDisconnect() at the warning.
+  message <- tryCatch(DBI::dbDisconnect(con), warning = conditionMessage)
+  expect_match(message, "open result")
+  expect_false(DBI::dbIsValid(con))
+})
+
 test_that("an out-of-range placeholder is an error, not a crash", {
   con <- DBI::dbConnect(Kazam())
   expect_error(DBI::dbSendQuery(con, "SELECT $99999999999"), "parameter number")
