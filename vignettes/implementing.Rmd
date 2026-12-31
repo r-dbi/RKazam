@@ -225,3 +225,8 @@ Fix the first failure in a run before looking at the others.
    If the conversion fails or its warning is turned into an error, `kazam_client_unfetch()` gives the rows back for the next fetch:
    the server moves the cursor back when it gets a `move_back` request.
    The skip arg `data_64_bit_lossless` is added, because doubles cannot hold all 64-bit integers, and `connect_bigint_integer64` is skipped without bit64, which is only suggested.
+12. [#151](https://github.com/r-dbi/RKazam/pull/151):
+   implement `dbClearResult()` through `glue_clear_result()`, which finalizes the result's statement with `kazam_client_finalize()`, so that the server frees its cursor,
+   and makes the connection forget the result; clearing twice warns.
+   Most result and SQL tests no longer skip in their clean-up, and the five tests that waited for it, `send_query_result_valid` among them, pass, so their skip args are removed;
+   `send_query_only_one_result_set` and `send_query_immediate` are skipped until `dbIsValid()` for results and `dbGetRowsAffected()` exist, because they skip before clearing their result and leave it open for the next test.
