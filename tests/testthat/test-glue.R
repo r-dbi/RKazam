@@ -644,6 +644,31 @@ test_that("dbExistsTable() accepts plain, quoted, and Id names", {
   expect_error(dbExistsTable(con, "My Table"), "closed")
 })
 
+test_that("an Id must name a table", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbWriteTable(con, "s", data.frame(a = 1L))
+  for (id in list(Id(schema = "s"), Id(column = "s"), Id(catalog = "s", table = "s"))) {
+    expect_error(dbExistsTable(con, id), "must have a `table` component")
+    expect_error(dbListFields(con, id), "must have a `table` component")
+    expect_error(dbRemoveTable(con, id), "must have a `table` component")
+    expect_error(
+      dbWriteTable(con, id, data.frame(b = 2L), overwrite = TRUE),
+      "must have a `table` component"
+    )
+  }
+  expect_identical(dbReadTable(con, "s"), data.frame(a = 1L))
+
+  # Without names, the only component is the table.
+  expect_true(dbExistsTable(con, Id("s")))
+  expect_identical(
+    dbQuoteIdentifier(con, Id(table = "s", column = "a")),
+    SQL("\"s\".\"a\"")
+  )
+  expect_true(dbRemoveTable(con, Id("s")))
+  expect_false(dbExistsTable(con, "s"))
+})
+
 test_that("dbWriteTable(append = TRUE) creates a missing table", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
