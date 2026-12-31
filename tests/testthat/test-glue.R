@@ -408,6 +408,17 @@ test_that("a statement's result has no rows, and fetching from it warns", {
   expect_error(dbSendStatement(con, NA_character_), "single string")
 })
 
+test_that("dbRemoveTable() validates its options", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a INTEGER)")
+  expect_error(dbRemoveTable(con, "t", temporary = NA), "`temporary`")
+  expect_error(dbRemoveTable(con, "t", temporary = c(TRUE, FALSE)), "`temporary`")
+  expect_error(dbRemoveTable(con, "t", fail_if_missing = "no"), "`fail_if_missing`")
+  expect_true(dbRemoveTable(con, "t"))
+  expect_error(dbRemoveTable(con, "t"), "not found")
+})
+
 test_that("tables created by statements are read back with their types", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
@@ -428,4 +439,19 @@ test_that("tables created by statements are read back with their types", {
   )
   run("DROP TABLE t")
   expect_error(dbGetQuery(con, "SELECT * FROM t"), "Table not found")
+})
+
+test_that("glue_rows_affected() reports changed rows until the result is cleared", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  res <- dbSendStatement(
+    con,
+    "CREATE TABLE t AS SELECT 1 AS a UNION ALL SELECT 2"
+  )
+  expect_identical(glue_rows_affected(res), 2L)
+  dbClearResult(res)
+  expect_error(glue_rows_affected(res), "cleared")
+  res <- dbSendQuery(con, "SELECT * FROM t")
+  expect_identical(DBI::dbGetRowsAffected(res), 0L)
+  dbClearResult(res)
 })
