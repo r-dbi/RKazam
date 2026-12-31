@@ -273,5 +273,6 @@ Fix the first failure in a run before looking at the others.
    and through the new client verb `kazam_client_bind()`, which sends them with a `bind` request.
    Like `executemany()`, the server keeps the values as a batch and executes the statement once per row, stacking the rows of queries and adding up the rows affected by statements;
    `dbSendQuery()` and `dbSendStatement()` bind `params =` right away, and DBI's default `dbAppendTable()` now inserts with placeholders, so the template's version with literal SQL is gone.
+   Binding `integer64` vectors needs bit64, and warns once if the server cannot store all values exactly.
    Comparisons read a BOOLEAN as 0 or 1 when it meets a number, because DBI writes logical literals that way,
    and `tests/testthat.R` now fails on errors that testthat's summary misses.

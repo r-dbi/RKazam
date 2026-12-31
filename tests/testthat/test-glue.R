@@ -554,6 +554,31 @@ test_that("64-bit integers are bound correctly before bit64 is loaded", {
   expect_identical(system2(rscript, shQuote(script), stdout = TRUE), "5 NA")
 })
 
+test_that("binding 64-bit integers beyond 2^53 warns once, before anything runs", {
+  skip_if_not_installed("bit64")
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a BIGINT, b BIGINT)")
+  big <- bit64::as.integer64(c("9007199254740993", NA))
+  insert <- function() {
+    dbExecute(con, "INSERT INTO t VALUES (?, ?)", params = list(big, big))
+  }
+
+  # Like `options(warn = 2)`, the handler leaves dbExecute() at the warning.
+  expect_match(tryCatch(insert(), warning = conditionMessage), "beyond 2\\^53")
+  expect_identical(nrow(dbReadTable(con, "t")), 0L)
+
+  messages <- character()
+  withCallingHandlers(insert(), warning = function(w) {
+    messages <<- c(messages, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  expect_identical(
+    messages,
+    "Values of 64-bit integers beyond 2^53 may be inexact."
+  )
+})
+
 test_that("a statement is finalized if a warning about `params` ends the call", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))

@@ -229,7 +229,11 @@ glue_bind_statement <- function(stmt, params) {
     warning("Factors converted to character.", call. = FALSE)
   }
 
-  kazam_client_bind(stmt, unname(lapply(params, glue_param)))
+  values <- unname(lapply(params, glue_param))
+  is_bigint <- vapply(values, function(v) v$type == "BIGINT", logical(1))
+  glue_warn_inexact(lapply(values[is_bigint], function(v) v$value))
+
+  kazam_client_bind(stmt, values)
   kazam_client_execute(stmt)
 }
 
@@ -252,9 +256,10 @@ glue_param <- function(x) {
     INTEGER = as.integer(unclass(x)),
     # An integer64 stores its bits in a double. as.double() returns them as they are
     # unless bit64 is loaded, and reading a vector from a file does not load it.
+    # bit64 warns for each vector that loses precision, glue_bind_statement() warns once.
     BIGINT = {
       loadNamespace("bit64")
-      as.double(x)
+      suppressWarnings(as.double(x))
     },
     DOUBLE = as.double(unclass(x)),
     VARCHAR = enc2utf8(as.character(x)),
@@ -342,14 +347,7 @@ glue_bigint <- function(x, bigint) {
   switch(
     bigint,
     numeric = {
-      # Doubles are exact only up to 2^53:
-      # beyond that, the value the server stored may differ from the one sent.
-      if (any(abs(x) >= 2^53, na.rm = TRUE)) {
-        warning(
-          "Values of 64-bit integers beyond 2^53 may be inexact.",
-          call. = FALSE
-        )
-      }
+      glue_warn_inexact(list(x))
       x
     },
     # The DBI specification asks to "always return as integer, silently overflow":
@@ -362,6 +360,23 @@ glue_bigint <- function(x, bigint) {
       formatC(x, format = "f", digits = 0)
     )
   )
+}
+
+# Kazam stores 64-bit integers as doubles, which are exact only up to 2^53:
+# beyond that, the value that the server stores may differ from the one sent.
+# Takes a list of vectors, to warn only once for all of them.
+glue_warn_inexact <- function(values) {
+  is_inexact <- vapply(
+    values,
+    function(x) any(abs(x) >= 2^53, na.rm = TRUE),
+    logical(1)
+  )
+  if (any(is_inexact)) {
+    warning(
+      "Values of 64-bit integers beyond 2^53 may be inexact.",
+      call. = FALSE
+    )
+  }
 }
 
 # Whether all rows of a result have been fetched.
