@@ -2,8 +2,8 @@
 #' @inheritParams DBI::dbClearResult
 #' @usage NULL
 dbClearResult_KazamResultArrow <- function(res, ...) {
-  # TODO: Implement as needed, or remove (default DBI implementation exists)
-  dbClearResult_KazamResult(res)
+  # Both kinds of results share the glue's result state.
+  glue_clear_result(res)
 }
 #' @rdname DBI
 #' @export
