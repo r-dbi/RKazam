@@ -202,8 +202,10 @@ test_that("rows are fetched again if the warning about them is an error", {
   # Like `options(warn = 2)`, the handler leaves dbFetch() at the warning.
   message <- tryCatch(DBI::dbFetch(res, 1), warning = conditionMessage)
   expect_match(message, "2\\^53")
+  expect_identical(DBI::dbGetRowCount(res), 1L)
   expect_warning(rows <- DBI::dbFetch(res), "2\\^53")
   expect_identical(rows$a, c(2^53, 3))
+  expect_identical(DBI::dbGetRowCount(res), 3L)
   expect_warning(DBI::dbDisconnect(con), "open result")
 })
 
@@ -373,4 +375,17 @@ test_that("glue_column_class() follows the `bigint` argument", {
   expect_identical(glue_column_class("BIGINT", "integer64"), "integer64")
   expect_identical(glue_column_class("BLOB"), "list")
   expect_error(glue_column_class("FOO"), "Unknown column type")
+})
+
+test_that("glue_row_count() counts fetched rows until the result is cleared", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  res <- dbSendQuery(con, "SELECT 1 AS a UNION ALL SELECT 2")
+  expect_identical(glue_row_count(res), 0L)
+  dbFetch(res, n = 1)
+  expect_identical(glue_row_count(res), 1L)
+  dbFetch(res)
+  expect_identical(DBI::dbGetRowCount(res), 2L)
+  dbClearResult(res)
+  expect_error(glue_row_count(res), "cleared")
 })
