@@ -30,12 +30,13 @@ only the client underneath changes.
 
 Each step is one pull request that turns a `skip()` into an implementation,
 or that removes entries from the list of tests skipped by default.
-The steps are listed at the end of this article.
+The steps are listed at the end of this article,
+after [The end state](#the-end-state), which describes the result.
 
 
 ## Architecture
 
-The code will be organized in layers,
+The code is organized in layers,
 and each layer calls only the one below it.
 At the start, only the DBI methods exist, as stubs;
 the files of the other layers are introduced by the steps that first need them.
@@ -53,13 +54,13 @@ where the DBI package talks to a client library, and the client library talks to
    but all copies of a connection must see that it has been closed.
    It converts between the conventions of R and DBI and those of the client:
    data frames, types, parameter lists, and Arrow data.
-   Its functions will be named `glue_<verb>()`, for example `glue_connect()` or `glue_fetch()`.
+   Its functions are named `glue_<verb>()`, for example `glue_connect()` or `glue_fetch()`.
 3. **Client** (`R/kazam-client.R`, since step 3):
    the "database client library", with an API modeled on libpq, SQLite, or the Python DB-API.
-   It will work with handles and verbs, such as `kazam_client_connect()`, `kazam_client_prepare()`,
+   It works with handles and verbs, such as `kazam_client_connect()`, `kazam_client_prepare()`,
    `kazam_client_bind()`, `kazam_client_execute()`, `kazam_client_fetch()`, and `kazam_client_finalize()`.
-   It will know nothing about DBI,
-   and talk to the server only through one narrow "wire" function that sends a request and returns a reply, both plain lists,
+   It knows nothing about DBI,
+   and talks to the server only through one narrow "wire" function that sends a request and returns a reply, both plain lists,
    just like a network protocol.
 4. **Server** (`R/kazam-server.R`, since step 4):
    the "database server", with a registry of databases shared by name across connections
@@ -192,6 +193,25 @@ a test that fails halfway can leave a result set open and make the next test fai
 Fix the first failure in a run before looking at the others.
 Likewise, a test that skips inside a transaction on the connection that all tests share leaves the transaction open,
 and every later `dbBegin()` on that connection fails.
+
+
+## The end state
+
+After the last step, no method skips anymore,
+and the few entries that remain in `default_skip` are documented there.
+To turn a copy of this package into a back end for another database:
+
+- Replace the client underneath with one that wraps the library of the database and offers the same verbs,
+  and delete the server.
+- Go through the glue, whose comments say what an author has to decide:
+  the mapping of types, the form of placeholders, 64-bit integers, and what happens when a warning or an error ends a call halfway.
+- Keep the DBI methods.
+  Two exist only because of what Kazam lacks: `dbListFields()` for `Id` objects, because the server does not know the SQL that DBI's method sends,
+  and `dbQuoteIdentifier()` for `Id` objects, because there are no schemas.
+- Keep the tests for the glue, and adapt the tweaks and `default_skip` in the helper for DBItest.
+
+Read a step top down: the DBI method, the glue, the client, the server,
+then the tests and the changes to `default_skip`.
 
 
 ## Steps
