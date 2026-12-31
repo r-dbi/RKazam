@@ -24,32 +24,10 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
     # The Arrow methods need nanoarrow, which is only suggested;
     # the "stream_bind" tests call dbBindArrow() for an ordinary result
     if (!requireNamespace("nanoarrow", quietly = TRUE)) c(".*arrow.*", "stream_bind_.*"),
-    # TODO: Remove when dbExistsTable() is implemented
-    # (the template's method turns any error of dbGetQuery() into FALSE,
-    # also for a closed or invalid connection)
-    "exists_table_closed_connection",
-    "exists_table_invalid_connection",
-    # (the template's method always returns FALSE, because the Kazam server
-    # does not support the COUNT(*) that it queries)
-    "exists_table_1",
-    "exists_table_temporary",
-    "exists_table_error",
-    "exists_table_name",
-    "exists_table_list",
-    "remove_table_list",
-    "remove_table_other_con",
-    "remove_table_temporary",
+    # TODO: Remove when dbBegin() is implemented
+    # (begin_write_commit_1 writes the table, then skips at dbBegin(),
+    # so begin_write_commit_2 finds the table without the committed row)
     "begin_write_commit",
-    # (dbWriteTable() needs dbExistsTable() to create a missing table
-    # when appending)
-    "append_table_new",
-    # (the default dbWriteTableArrow() asks dbExistsTable()
-    # whether to create the table, and creates it again)
-    "arrow_write_table_arrow_value_subset",
-    "arrow_write_table_arrow_value_shuffle",
-    "arrow_write_table_arrow_value_shuffle_subset",
-    "arrow_write_table_arrow_overwrite",
-    "arrow_write_table_arrow_append",
     # `bigint = "integer64"` needs bit64, which is only suggested
     if (!requireNamespace("bit64", quietly = TRUE)) "connect_bigint_integer64",
     # Kazam server: BIGINT is stored as a double, exact only up to 2^53,
