@@ -224,4 +224,4 @@ Fix the first failure in a run before looking at the others.
    the new `bigint` argument of `dbConnect()` decides how BIGINT values, stored as doubles, are returned.
    If the conversion fails or its warning is turned into an error, `kazam_client_unfetch()` gives the rows back for the next fetch:
    the server moves the cursor back when it gets a `move_back` request.
-   The skip arg `data_64_bit_lossless` is added, because doubles cannot hold all 64-bit integers.
+   The skip arg `data_64_bit_lossless` is added, because doubles cannot hold all 64-bit integers, and `connect_bigint_integer64` is skipped without bit64, which is only suggested.
