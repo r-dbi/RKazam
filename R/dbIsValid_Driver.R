@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbIsValid
 #' @usage NULL
 dbIsValid_KazamDriver <- function(dbObj, ...) {
-  testthat::skip("Not yet implemented: dbIsValid(Driver)")
+  glue_driver_is_valid(dbObj)
 }
 #' @rdname DBI
 #' @export
