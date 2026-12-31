@@ -250,8 +250,12 @@ glue_param <- function(x) {
     type,
     BOOLEAN = as.logical(unclass(x)),
     INTEGER = as.integer(unclass(x)),
-    # integer64 has its own as.double() method, which keeps NA.
-    BIGINT = as.double(x),
+    # An integer64 stores its bits in a double. as.double() returns them as they are
+    # unless bit64 is loaded, and reading a vector from a file does not load it.
+    BIGINT = {
+      loadNamespace("bit64")
+      as.double(x)
+    },
     DOUBLE = as.double(unclass(x)),
     VARCHAR = enc2utf8(as.character(x)),
     BLOB = lapply(unclass(x), function(b) if (is.null(b)) NULL else as.raw(b)),

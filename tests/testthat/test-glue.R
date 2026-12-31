@@ -531,6 +531,29 @@ test_that("params = binds right away, also for statements", {
   expect_silent(dbClearResult(dbSendQuery(con, "SELECT 1")))
 })
 
+test_that("64-bit integers are bound correctly before bit64 is loaded", {
+  skip_if_not_installed("bit64")
+  # This process may have loaded bit64 already, and a fresh one needs an installed package.
+  path <- getNamespaceInfo("RKazam", "path")
+  skip_if_not(dir.exists(file.path(path, "Meta")), "RKazam is not installed")
+
+  file <- tempfile(fileext = ".rds")
+  script <- tempfile(fileext = ".R")
+  on.exit(unlink(c(file, script)))
+  saveRDS(bit64::as.integer64(c(5, NA)), file)
+  code <- bquote({
+    .libPaths(.(.libPaths()))
+    library(RKazam, lib.loc = .(dirname(path)))
+    x <- readRDS(.(file))
+    stopifnot(!isNamespaceLoaded("bit64"))
+    con <- DBI::dbConnect(Kazam())
+    cat(DBI::dbGetQuery(con, "SELECT ? AS a", params = list(x))$a)
+  })
+  writeLines(deparse(code), script)
+  rscript <- file.path(R.home("bin"), "Rscript")
+  expect_identical(system2(rscript, shQuote(script), stdout = TRUE), "5 NA")
+})
+
 test_that("a statement is finalized if a warning about `params` ends the call", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
