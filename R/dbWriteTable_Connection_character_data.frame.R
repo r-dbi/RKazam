@@ -25,7 +25,7 @@ dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value,
   if (!is.logical(append) || length(append) != 1L || is.na(append)) {
     stop("`append` must be a logical scalar")
   }
-  if (!is.logical(temporary) || length(temporary) != 1L) {
+  if (!is.logical(temporary) || length(temporary) != 1L || is.na(temporary)) {
     stop("`temporary` must be a logical scalar")
   }
   if (overwrite && append) {
@@ -38,32 +38,37 @@ dbWriteTable_KazamConnection_character_data.frame <- function(conn, name, value,
     stop("Cannot specify `field.types` with `append = TRUE`")
   }
 
-  if (overwrite) {
-    tryCatch(
-      dbRemoveTable(conn, name),
-      error = function(e) {}
-    )
-  }
-
+  # Prepare everything that can fail without touching the database first:
+  # an error must not cost the caller the old table.
   value <- sqlRownamesToColumn(value, row.names)
   # dbWriteTable() creates VARCHAR columns for factors (see dbDataType()),
   # so storing them as text is expected here, unlike in dbAppendTable().
   is_factor <- vapply(value, is.factor, logical(1))
   value[is_factor] <- lapply(value[is_factor], as.character)
 
-  if (!append || overwrite) {
+  # Appending to a table that does not exist yet creates it first.
+  create <- !append || !dbExistsTable(conn, name)
+  if (create) {
     if (is.null(field.types)) {
       combined_field_types <- lapply(value, dbDataType, dbObj = conn)
     } else {
       combined_field_types <- rep("", length(value))
       names(combined_field_types) <- names(value)
       field_types_idx <- match(names(field.types), names(combined_field_types))
-      stopifnot(!any(is.na(field_types_idx)))
+      if (anyNA(field_types_idx)) {
+        stop("The names of `field.types` must be columns of `value`")
+      }
       combined_field_types[field_types_idx] <- field.types
       values_idx <- setdiff(seq_along(value), field_types_idx)
       combined_field_types[values_idx] <- lapply(value[values_idx], dbDataType, dbObj = conn)
     }
+  }
 
+  if (overwrite) {
+    dbRemoveTable(conn, name, fail_if_missing = FALSE)
+  }
+
+  if (create) {
     dbCreateTable(
       conn = conn,
       name = name,

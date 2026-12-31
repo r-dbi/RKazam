@@ -2,17 +2,7 @@
 #' @inheritParams DBI::dbExistsTable
 #' @usage NULL
 dbExistsTable_KazamConnection_character <- function(conn, name, ...) {
-  name <- dbQuoteIdentifier(conn, name)
-
-  tryCatch(
-    {
-      dbGetQuery(conn, paste0("SELECT COUNT(*) FROM ", name, " WHERE 0 = 1"))
-      TRUE
-    },
-    error = function(e) {
-      FALSE
-    }
-  )
+  glue_exists_table(conn, name)
 }
 #' @rdname DBI
 #' @export

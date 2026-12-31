@@ -628,3 +628,67 @@ test_that("dbListTables() lists tables, also temporary ones", {
   on.exit()
   expect_error(dbListTables(con), "closed")
 })
+
+test_that("dbExistsTable() accepts plain, quoted, and Id names", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  expect_false(dbExistsTable(con, "My Table"))
+  dbExecute(con, "CREATE TABLE \"My Table\" (a INTEGER)")
+  expect_true(dbExistsTable(con, "My Table"))
+  expect_true(dbExistsTable(con, dbQuoteIdentifier(con, "My Table")))
+  expect_true(dbExistsTable(con, Id(table = "My Table")))
+  expect_error(dbExistsTable(con, Id(schema = "s", table = "My Table")), "schemas")
+  expect_error(dbExistsTable(con, c("a", "b")), "single")
+  dbDisconnect(con)
+  on.exit()
+  expect_error(dbExistsTable(con, "My Table"), "closed")
+})
+
+test_that("an Id must name a table", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbWriteTable(con, "s", data.frame(a = 1L))
+  for (id in list(Id(schema = "s"), Id(column = "s"), Id(catalog = "s", table = "s"))) {
+    expect_error(dbExistsTable(con, id), "must have a `table` component")
+    expect_error(dbListFields(con, id), "must have a `table` component")
+    expect_error(dbRemoveTable(con, id), "must have a `table` component")
+    expect_error(
+      dbWriteTable(con, id, data.frame(b = 2L), overwrite = TRUE),
+      "must have a `table` component"
+    )
+  }
+  expect_identical(dbReadTable(con, "s"), data.frame(a = 1L))
+
+  # Without names, the only component is the table.
+  expect_true(dbExistsTable(con, Id("s")))
+  expect_identical(
+    dbQuoteIdentifier(con, Id(table = "s", column = "a")),
+    SQL("\"s\".\"a\"")
+  )
+  expect_true(dbRemoveTable(con, Id("s")))
+  expect_false(dbExistsTable(con, "s"))
+})
+
+test_that("dbWriteTable(overwrite = TRUE) checks its arguments before it removes the table", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  old <- data.frame(a = 1:3)
+  dbWriteTable(con, "t", old)
+  overwrite <- function(value, ...) {
+    dbWriteTable(con, "t", value, overwrite = TRUE, ...)
+  }
+  expect_error(overwrite(data.frame(a = 1i)), "Can't map")
+  expect_error(overwrite(old, field.types = c(b = "INTEGER")), "`field.types`")
+  expect_error(overwrite(old, temporary = NA), "`temporary`")
+  expect_identical(dbReadTable(con, "t"), old)
+  overwrite(data.frame(b = "x"))
+  expect_identical(dbReadTable(con, "t"), data.frame(b = "x"))
+})
+
+test_that("dbWriteTable(append = TRUE) creates a missing table", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbWriteTable(con, "t", data.frame(a = 1:2), append = TRUE)
+  dbWriteTable(con, "t", data.frame(a = 3L), append = TRUE)
+  expect_identical(dbReadTable(con, "t"), data.frame(a = 1:3))
+})
