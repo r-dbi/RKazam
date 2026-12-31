@@ -47,10 +47,6 @@ if (requireNamespace("DBItest", quietly = TRUE)) DBItest::make_context(
         "arrow_append_table_arrow_roundtrip_timestamp_extended"
       )
     },
-    # TODO: Remove when dbIsValid(ResultArrow) is implemented:
-    # the test skips there, its second result stays open
-    # on the shared connection, and the next test warns
-    "arrow_send_query_only_one_result_set",
     # TODO: Remove when dbGetRowsAffected(ResultArrow) is implemented:
     # the test skips there without clearing its result,
     # and the next test warns
