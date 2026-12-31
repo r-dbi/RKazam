@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbIsValid
 #' @usage NULL
 dbIsValid_KazamResult <- function(dbObj, ...) {
-  testthat::skip("Not yet implemented: dbIsValid(Result)")
+  glue_result_is_valid(dbObj)
 }
 #' @rdname DBI
 #' @export
