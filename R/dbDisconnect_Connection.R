@@ -2,13 +2,18 @@
 #' @inheritParams DBI::dbDisconnect
 #' @usage NULL
 dbDisconnect_KazamConnection <- function(conn, ...) {
-  if (!dbIsValid(conn)) {
+  was_valid <- dbIsValid(conn)
+
+  # Clean up even if the connection is invalid: the server may have ended
+  # its session while the client still holds a handle.
+  # The warning comes last, because `options(warn = 2)` turns it into an error,
+  # and nothing after it would run.
+  glue_disconnect(conn)
+
+  if (!was_valid) {
     warning("Connection already closed.", call. = FALSE)
   }
 
-  # Clean up even after the warning: a connection may be invalid
-  # because the server has ended its session while the client still holds a handle.
-  glue_disconnect(conn)
   invisible(TRUE)
 }
 #' @rdname DBI
