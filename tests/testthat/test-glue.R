@@ -262,6 +262,14 @@ test_that("the `bigint` argument decides how 64-bit integers are returned", {
   expect_s3_class(fetch_bigint("integer64"), "integer64")
 })
 
+test_that("only `bigint = \"integer64\"` needs bit64", {
+  local_mocked_bindings(glue_has_bit64 = function() FALSE)
+  expect_error(DBI::dbConnect(Kazam(), bigint = "integer64"), "needs the bit64 package")
+  for (bigint in c("numeric", "integer", "character")) {
+    expect_no_error(DBI::dbDisconnect(DBI::dbConnect(Kazam(), bigint = bigint)))
+  }
+})
+
 test_that("an out-of-range placeholder is an error, not a crash", {
   con <- DBI::dbConnect(Kazam())
   expect_error(DBI::dbSendQuery(con, "SELECT $99999999999"), "parameter number")

@@ -34,7 +34,7 @@ dbConnect_KazamDriver <- function(
       call. = FALSE
     )
   }
-  if (bigint == "integer64" && !requireNamespace("bit64", quietly = TRUE)) {
+  if (bigint == "integer64" && !glue_has_bit64()) {
     stop("`bigint = \"integer64\"` needs the bit64 package.", call. = FALSE)
   }
   KazamConnection(dbname, glue_connect(dbname, bigint))

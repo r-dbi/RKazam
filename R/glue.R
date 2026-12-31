@@ -53,6 +53,12 @@ glue_fresh_state <- function(object) {
   object
 }
 
+# Whether bit64 is installed: it holds 64-bit integers exactly, but is only suggested.
+# A function of its own, so that tests can pretend that it is missing.
+glue_has_bit64 <- function() {
+  requireNamespace("bit64", quietly = TRUE)
+}
+
 # Connection ------------------------------------------------------------------
 
 # Opens a client connection to the database and keeps its handle
