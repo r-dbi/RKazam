@@ -353,6 +353,12 @@ If \code{NA} will add rows names if they are characters, otherwise will ignore.}
 \description{
 Implementations of pure virtual functions defined in the \code{DBI} package.
 }
+\section{dbListObjects()}{
+
+Kazam has no schemas, so every object is a table and none is a prefix,
+and a \code{prefix} gives an empty result.
+}
+
 \section{dbWriteTable()}{
 
 Removing the old table, creating the new one, and inserting the rows
