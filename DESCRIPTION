@@ -21,6 +21,7 @@ Suggests:
     covr,
     DBItest (>= 1.8.2),
     knitr,
+    nanoarrow,
     rmarkdown
 VignetteBuilder: 
     knitr
