@@ -408,6 +408,17 @@ test_that("a statement's result has no rows, and fetching from it warns", {
   expect_error(dbSendStatement(con, NA_character_), "single string")
 })
 
+test_that("dbRemoveTable() validates its options", {
+  con <- dbConnect(Kazam())
+  on.exit(dbDisconnect(con))
+  dbExecute(con, "CREATE TABLE t (a INTEGER)")
+  expect_error(dbRemoveTable(con, "t", temporary = NA), "`temporary`")
+  expect_error(dbRemoveTable(con, "t", temporary = c(TRUE, FALSE)), "`temporary`")
+  expect_error(dbRemoveTable(con, "t", fail_if_missing = "no"), "`fail_if_missing`")
+  expect_true(dbRemoveTable(con, "t"))
+  expect_error(dbRemoveTable(con, "t"), "not found")
+})
+
 test_that("tables created by statements are read back with their types", {
   con <- dbConnect(Kazam())
   on.exit(dbDisconnect(con))
