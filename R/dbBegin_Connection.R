@@ -2,7 +2,7 @@
 #' @inheritParams DBI::dbBegin
 #' @usage NULL
 dbBegin_KazamConnection <- function(conn, ...) {
-  testthat::skip("Not yet implemented: dbBegin(Connection)")
+  glue_begin(conn)
 }
 #' @rdname DBI
 #' @export
