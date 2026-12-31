@@ -167,4 +167,5 @@ Fix the first failure in a run before looking at the others.
    mostly for Arrow results, `dbListObjects()`, and quoting of `SQL` objects,
    and let `dbSendQueryArrow()` create an Arrow result once implemented
    (for now, its stub skips before that).
-   The suite runs with only skips and passes.
+   The suite runs with only skips and passes;
+   without nanoarrow, which is only suggested, the tests that match `.*arrow.*` and `stream_bind_.*` are skipped by default.
