@@ -15,3 +15,26 @@
 kazam_client_version <- function() {
   "0.0.1"
 }
+
+# Wire -------------------------------------------------------------------------
+
+# All traffic to the server goes through this function,
+# which stands in for the network connection of a real client library.
+# It turns an error reply into an R error.
+kazam_client_request <- function(session, request) {
+  reply <- kazam_server_request(session, request)
+  if (!isTRUE(reply$ok)) {
+    stop(reply$message, call. = FALSE)
+  }
+  reply
+}
+
+# Types ------------------------------------------------------------------------
+
+# The names of the SQL data types that the server understands,
+# much like the catalog of built-in types in Postgres.
+# Asking needs no connection, so a driver can map R types to SQL types
+# before connecting.
+kazam_client_types <- function() {
+  kazam_client_request(NULL, list(op = "types"))$types
+}

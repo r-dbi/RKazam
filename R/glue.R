@@ -28,3 +28,70 @@ glue_driver_info <- function(drv) {
     client.version = package_version(kazam_client_version())
   )
 }
+
+# Data types ------------------------------------------------------------------
+
+# Maps an R object to the name of a Kazam SQL type.
+# The server defines the vocabulary of type names (see kazam_server_types),
+# the glue decides which R classes map onto which of these names.
+# This is the whole mapping:
+#
+# | R class                              | Kazam SQL type |
+# |--------------------------------------|----------------|
+# | logical                              | BOOLEAN        |
+# | integer                              | INTEGER        |
+# | integer64 (bit64)                    | BIGINT         |
+# | numeric                              | DOUBLE         |
+# | character, factor, ordered           | VARCHAR        |
+# | blob, list of raw vectors            | BLOB           |
+# | Date                                 | DATE           |
+# | difftime, hms                        | TIME           |
+# | POSIXct, POSIXlt                     | TIMESTAMP      |
+#
+# Classes are checked before the base types they are built on:
+# a Date is a double, and a factor is an integer.
+# For a data frame, the result has one type per column.
+glue_data_type <- function(obj) {
+  if (is.data.frame(obj)) {
+    return(vapply(obj, glue_data_type, character(1)))
+  }
+
+  # I() only marks an object to be used as is, it does not change its type.
+  if (inherits(obj, "AsIs")) {
+    class(obj) <- setdiff(class(obj), "AsIs")
+  }
+
+  type <- if (is.factor(obj)) {
+    "VARCHAR"
+  } else if (inherits(obj, "blob")) {
+    "BLOB"
+  } else if (inherits(obj, "integer64")) {
+    "BIGINT"
+  } else if (inherits(obj, "Date")) {
+    "DATE"
+  } else if (inherits(obj, "difftime")) {
+    "TIME"
+  } else if (inherits(obj, c("POSIXct", "POSIXlt"))) {
+    "TIMESTAMP"
+  } else if (is.list(obj) && all(vapply(obj, function(x) is.null(x) || is.raw(x), logical(1)))) {
+    "BLOB"
+  } else if (is.logical(obj)) {
+    "BOOLEAN"
+  } else if (is.integer(obj)) {
+    "INTEGER"
+  } else if (is.numeric(obj)) {
+    "DOUBLE"
+  } else if (is.character(obj)) {
+    "VARCHAR"
+  } else {
+    stop(
+      "Can't map an object of class ", paste(class(obj), collapse = "/"),
+      " to a Kazam SQL type.",
+      call. = FALSE
+    )
+  }
+
+  # Guard against the mapping drifting away from the server's vocabulary.
+  stopifnot(type %in% kazam_client_types())
+  type
+}
