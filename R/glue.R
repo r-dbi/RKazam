@@ -263,43 +263,45 @@ glue_bind <- function(res, params) {
 }
 
 # Binds values given as an Arrow array stream (nanoarrow), for dbBindArrow():
-# one column per placeholder, one row per set of values,
-# possibly spread over several arrays (batches) of the stream.
-# nanoarrow converts the stream to a data frame of R vectors,
+# one column per placeholder, one row per set of values.
+# The stream is converted to a data frame of R vectors,
 # which are then bound like the `params` of dbBind(), see glue_bind().
 # Every column of an Arrow stream has a name: for positional placeholders
 # DBI asks for empty names, other names are an error, as in dbBind().
 glue_bind_arrow <- function(res, params) {
-  glue_require_nanoarrow()
-  stream <- nanoarrow::as_nanoarrow_array_stream(params)
-  schema <- stream$get_schema()
-
-  # nanoarrow converts 64-bit integers to doubles by default,
-  # which glue_param() would bind as DOUBLE: with bit64, they stay
-  # integer64 and are bound as BIGINT, like integer64 parameters of dbBind().
-  is_int64 <- vapply(schema$children, function(x) x$format == "l", logical(1))
-  ptype <- nanoarrow::infer_nanoarrow_ptype(schema)
-  if (any(is_int64) && requireNamespace("bit64", quietly = TRUE)) {
-    ptype[is_int64] <- list(bit64::integer64())
-  }
-  values <- as.list(nanoarrow::convert_array_stream(stream, to = ptype))
-
-  # The server stores BIGINT as a double, exact only up to 2^53, see glue_bigint():
-  # beyond that, the value the server stores may differ from the one sent.
-  for (x in values[is_int64]) {
-    if (any(abs(x) >= 2^53, na.rm = TRUE)) {
-      warning(
-        "Values of 64-bit integers beyond 2^53 may be inexact.",
-        call. = FALSE
-      )
-      break
-    }
-  }
-
+  values <- as.list(glue_arrow_data(params))
   if (all(names(values) == "")) {
     names(values) <- NULL
   }
   glue_bind(res, values)
+}
+
+# Reads all rows of an Arrow array stream (nanoarrow) into a data frame,
+# also if they are spread over several arrays (batches).
+# nanoarrow converts 64-bit integers to doubles by default,
+# which glue_param() would bind as DOUBLE: with bit64, they stay
+# integer64 and are bound as BIGINT, like integer64 parameters of dbBind(),
+# with a warning if the server cannot store them exactly.
+# Without bit64, the values are already doubles, and the warning comes from here.
+glue_arrow_data <- function(value) {
+  glue_require_nanoarrow()
+  stream <- nanoarrow::as_nanoarrow_array_stream(value)
+  schema <- stream$get_schema()
+  is_int64 <- glue_arrow_is_int64(schema)
+  ptype <- nanoarrow::infer_nanoarrow_ptype(schema)
+  if (any(is_int64) && glue_has_bit64()) {
+    ptype[is_int64] <- list(bit64::integer64())
+  }
+  data <- nanoarrow::convert_array_stream(stream, to = ptype)
+  if (!glue_has_bit64()) {
+    glue_warn_inexact(data[is_int64])
+  }
+  data
+}
+
+# Which columns of an Arrow schema are 64-bit integers.
+glue_arrow_is_int64 <- function(schema) {
+  vapply(schema$children, function(x) x$format == "l", logical(1))
 }
 
 # Checks `params` as the DBI specification asks, converts each element

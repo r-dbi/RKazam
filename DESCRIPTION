@@ -42,6 +42,7 @@ Collate:
     'Result.R'
     'ResultArrow.R'
     'dbBegin_Connection.R'
+    'dbBindArrow_Result.R'
     'dbBindArrow_ResultArrow.R'
     'dbBind_Result.R'
     'dbBind_ResultArrow.R'

@@ -1158,3 +1158,39 @@ test_that("dbBindArrow() binds 64-bit integers as BIGINT", {
   )
   DBI::dbClearResult(res)
 })
+
+test_that("dbBindArrow() warns once about 64-bit integers that are not exact", {
+  skip_if_not_installed("nanoarrow")
+  skip_if_not_installed("bit64")
+  con <- DBI::dbConnect(Kazam(), bigint = "character")
+  on.exit(DBI::dbDisconnect(con))
+  bind <- function(res) {
+    big <- data.frame(bit64::as.integer64("9007199254740993"))
+    names(big) <- ""
+    messages <- character()
+    withCallingHandlers(
+      DBI::dbBindArrow(res, nanoarrow::as_nanoarrow_array_stream(big)),
+      warning = function(w) {
+        messages <<- c(messages, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    messages
+  }
+  expected <- "Values of 64-bit integers beyond 2^53 may be inexact."
+
+  res <- DBI::dbSendQueryArrow(con, "SELECT ? AS a")
+  expect_identical(bind(res), expected)
+  DBI::dbClearResult(res)
+
+  # An ordinary result accepts a stream, too, and keeps the type.
+  res <- DBI::dbSendQuery(con, "SELECT ? AS a")
+  expect_identical(bind(res), expected)
+  expect_identical(DBI::dbFetch(res)$a, "9007199254740992")
+
+  # Without bit64, nanoarrow converts to doubles.
+  local_mocked_bindings(glue_has_bit64 = function() FALSE)
+  expect_identical(bind(res), expected)
+  expect_identical(DBI::dbFetch(res)$a, 2^53)
+  DBI::dbClearResult(res)
+})
