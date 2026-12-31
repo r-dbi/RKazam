@@ -328,7 +328,15 @@ kazam_sql_scan_number <- function(chars, i) {
 # each consuming the tokens of its rule and calling the functions of its parts.
 # The grammar, with [] for optional parts and {} for repetition:
 #
-#   statement   := query [";"]
+#   statement   := (query | create | insert | update | delete | drop) [";"]
+#   create      := CREATE [TEMPORARY | TEMP] TABLE name
+#                  ("(" name type {"," name type} ")" | AS query)
+#   insert      := INSERT INTO name ["(" name {"," name} ")"]
+#                  (VALUES row {"," row} | query)
+#   row         := "(" expr {"," expr} ")"
+#   update      := UPDATE name SET name "=" expr {"," name "=" expr} [WHERE expr]
+#   delete      := DELETE FROM name [WHERE expr]
+#   drop        := DROP [TEMPORARY] TABLE [IF EXISTS] name
 #   query       := select { UNION [ALL] select } [ORDER BY order_item {"," order_item}]
 #   order_item  := expr [ASC | DESC]
 #   select      := SELECT select_item {"," select_item} [FROM from_item] [WHERE expr]
@@ -359,14 +367,14 @@ kazam_sql_parse <- function(sql) {
   p$pos <- 1L
   p$n_params <- 0L
 
-  query <- kazam_sql_parse_query(p)
+  ast <- kazam_sql_parse_statement(p)
   kazam_sql_accept_symbol(p, ";")
   if (!kazam_sql_at(p, "end")) {
     kazam_sql_syntax_error(p)
   }
   # The client needs to know how many values to bind before executing.
-  query$n_params <- p$n_params
-  query
+  ast$n_params <- p$n_params
+  ast
 }
 
 # Words that end an expression or start a clause,
@@ -461,6 +469,15 @@ kazam_sql_parse_name <- function(p) {
   kazam_sql_advance(p)$value
 }
 
+# A table name is a name that is not empty: "" cannot name a table.
+kazam_sql_parse_table_name <- function(p) {
+  name <- kazam_sql_parse_name(p)
+  if (!nzchar(name)) {
+    kazam_server_error("A table name must not be empty")
+  }
+  name
+}
+
 # An alias follows AS, or directly follows an expression or a table.
 kazam_sql_parse_alias <- function(p) {
   if (kazam_sql_accept_keyword(p, "AS")) {
@@ -476,9 +493,16 @@ kazam_sql_parse_alias <- function(p) {
 }
 
 # A type name, one of kazam_server_types, in any case.
+# A few names that other databases use for floating-point numbers
+# are accepted as aliases of DOUBLE, because DBI's tests use them.
+kazam_sql_type_aliases <- c(NUMERIC = "DOUBLE", REAL = "DOUBLE")
+
 kazam_sql_parse_type <- function(p) {
   token <- kazam_sql_advance(p)
   type <- toupper(token$value)
+  if (type %in% names(kazam_sql_type_aliases)) {
+    type <- kazam_sql_type_aliases[[type]]
+  }
   if (token$type != "identifier" || !(type %in% names(kazam_server_types))) {
     kazam_server_error("Unknown type: ", token$value)
   }
@@ -486,6 +510,154 @@ kazam_sql_parse_type <- function(p) {
 }
 
 # Rules of the grammar, from statements down to single values.
+
+# The first word tells what kind of statement follows.
+# Each kind has its own `kind` in the AST, which the server dispatches on:
+# a "query" returns rows, all other kinds change the database.
+kazam_sql_parse_statement <- function(p) {
+  if (kazam_sql_at_keyword(p, "CREATE")) {
+    return(kazam_sql_parse_create(p))
+  }
+  if (kazam_sql_at_keyword(p, "INSERT")) {
+    return(kazam_sql_parse_insert(p))
+  }
+  if (kazam_sql_at_keyword(p, "UPDATE")) {
+    return(kazam_sql_parse_update(p))
+  }
+  if (kazam_sql_at_keyword(p, "DELETE")) {
+    return(kazam_sql_parse_delete(p))
+  }
+  if (kazam_sql_at_keyword(p, "DROP")) {
+    return(kazam_sql_parse_drop(p))
+  }
+  kazam_sql_parse_query(p)
+}
+
+# A new table gets its columns either from a list of names and types,
+# or from the result of a query (CREATE TABLE ... AS SELECT).
+kazam_sql_parse_create <- function(p) {
+  kazam_sql_expect_keyword(p, "CREATE")
+  temporary <- kazam_sql_accept_keyword(p, c("TEMPORARY", "TEMP"))
+  kazam_sql_expect_keyword(p, "TABLE")
+  name <- kazam_sql_parse_table_name(p)
+  create <- list(
+    kind = "create",
+    name = name,
+    temporary = temporary,
+    columns = NULL,
+    query = NULL
+  )
+
+  if (kazam_sql_accept_keyword(p, "AS")) {
+    create$query <- kazam_sql_parse_query(p)
+    return(create)
+  }
+
+  kazam_sql_expect_symbol(p, "(")
+  names <- character()
+  types <- character()
+  repeat {
+    names <- c(names, kazam_sql_parse_name(p))
+    types <- c(types, kazam_sql_parse_type(p))
+    if (!kazam_sql_accept_symbol(p, ",")) break
+  }
+  kazam_sql_expect_symbol(p, ")")
+  create$columns <- list(names = names, types = types)
+  create
+}
+
+# The values to insert come from a list of rows or from a query.
+# Without a list of columns, the values fill all columns of the table in order.
+kazam_sql_parse_insert <- function(p) {
+  kazam_sql_expect_keyword(p, "INSERT")
+  kazam_sql_expect_keyword(p, "INTO")
+  insert <- list(
+    kind = "insert",
+    name = kazam_sql_parse_table_name(p),
+    columns = NULL,
+    rows = NULL,
+    query = NULL
+  )
+
+  if (kazam_sql_accept_symbol(p, "(")) {
+    columns <- character()
+    repeat {
+      columns <- c(columns, kazam_sql_parse_name(p))
+      if (!kazam_sql_accept_symbol(p, ",")) break
+    }
+    kazam_sql_expect_symbol(p, ")")
+    insert$columns <- columns
+  }
+
+  if (kazam_sql_accept_keyword(p, "VALUES")) {
+    rows <- list()
+    repeat {
+      kazam_sql_expect_symbol(p, "(")
+      row <- list()
+      repeat {
+        row[[length(row) + 1L]] <- kazam_sql_parse_expr(p)
+        if (!kazam_sql_accept_symbol(p, ",")) break
+      }
+      kazam_sql_expect_symbol(p, ")")
+      rows[[length(rows) + 1L]] <- row
+      if (!kazam_sql_accept_symbol(p, ",")) break
+    }
+    insert$rows <- rows
+  } else {
+    insert$query <- kazam_sql_parse_query(p)
+  }
+  insert
+}
+
+kazam_sql_parse_update <- function(p) {
+  kazam_sql_expect_keyword(p, "UPDATE")
+  name <- kazam_sql_parse_table_name(p)
+  kazam_sql_expect_keyword(p, "SET")
+  assignments <- list()
+  repeat {
+    column <- kazam_sql_parse_name(p)
+    kazam_sql_expect_symbol(p, "=")
+    assignments[[length(assignments) + 1L]] <- list(
+      column = column,
+      expr = kazam_sql_parse_expr(p)
+    )
+    if (!kazam_sql_accept_symbol(p, ",")) break
+  }
+  where <- NULL
+  if (kazam_sql_accept_keyword(p, "WHERE")) {
+    where <- kazam_sql_parse_expr(p)
+  }
+  list(kind = "update", name = name, assignments = assignments, where = where)
+}
+
+kazam_sql_parse_delete <- function(p) {
+  kazam_sql_expect_keyword(p, "DELETE")
+  kazam_sql_expect_keyword(p, "FROM")
+  name <- kazam_sql_parse_table_name(p)
+  where <- NULL
+  if (kazam_sql_accept_keyword(p, "WHERE")) {
+    where <- kazam_sql_parse_expr(p)
+  }
+  list(kind = "delete", name = name, where = where)
+}
+
+# DROP TEMPORARY TABLE, as MySQL writes it, removes only a temporary table.
+# IF EXISTS turns a missing table from an error into nothing to do.
+kazam_sql_parse_drop <- function(p) {
+  kazam_sql_expect_keyword(p, "DROP")
+  temporary <- kazam_sql_accept_keyword(p, c("TEMPORARY", "TEMP"))
+  kazam_sql_expect_keyword(p, "TABLE")
+  if_exists <- kazam_sql_accept_keyword(p, "IF")
+  if (if_exists) {
+    kazam_sql_expect_keyword(p, "EXISTS")
+  }
+  list(
+    kind = "drop",
+    name = kazam_sql_parse_table_name(p),
+    temporary = temporary,
+    if_exists = if_exists
+  )
+}
 
 kazam_sql_parse_query <- function(p) {
   cores <- list(kazam_sql_parse_select(p))
@@ -573,7 +745,7 @@ kazam_sql_parse_from <- function(p) {
     kazam_sql_expect_symbol(p, ")")
     from$alias <- kazam_sql_parse_alias(p)
   } else {
-    name <- kazam_sql_parse_name(p)
+    name <- kazam_sql_parse_table_name(p)
     from <- list(kind = "table", name = name)
     # A table can be referred to by its name unless it has an alias.
     alias <- kazam_sql_parse_alias(p)
@@ -841,7 +1013,7 @@ kazam_sql_number_literal <- function(text) {
 # - `types`: the column types;
 # - `columns`: a list of R vectors;
 # - `nrow`: the number of rows, needed because a relation may have no columns.
-# Tables will be stored in the same form.
+# Tables are stored in the same form, see "Catalog" below.
 
 # Gives a vector the storage and the attributes of a Kazam type.
 kazam_sql_column <- function(type, x) {
@@ -1563,21 +1735,316 @@ kazam_sql_eval_case <- function(expr, ctx) {
 
 # Catalog ----------------------------------------------------------------------
 
-# Looks up a table by name: temporary tables of the session first,
-# then the tables of the database.
-# Tables are stored as relations; creating them comes with CREATE TABLE.
-kazam_server_find_table <- function(session, name) {
-  if (nzchar(name)) {
-    for (tables in list(session$temp_tables, session$database$tables)) {
-      if (is.environment(tables)) {
-        table <- get0(name, envir = tables, inherits = FALSE)
-        if (!is.null(table)) {
-          return(table)
-        }
-      }
+# Tables are stored as relations (see "SQL: values" above), by name,
+# in an environment: a database's `tables` for tables that all sessions share,
+# a session's `temp_tables` for temporary tables that only the session sees.
+# Table names are case-insensitive, as in duckdb, quoted or not:
+# "Name", NAME, and name all find the same table.
+# CREATE TABLE refuses a name that differs from an existing one only in case,
+# so a name matches at most one table of a scope.
+# A relation is an ordinary R list: replacing the stored table
+# does not change a copy that the result of an earlier query still holds.
+
+# The environments that can hold a table of this name, in the order searched:
+# a temporary table hides a database table of the same name.
+kazam_server_table_scopes <- function(session, temporary = FALSE) {
+  scopes <- list(session$temp_tables)
+  if (!temporary) {
+    scopes <- c(scopes, list(session$database$tables))
+  }
+  Filter(is.environment, scopes)
+}
+
+# The name under which one scope stores the table, or NULL.
+# Within a scope, the names are compared regardless of case;
+# an exact match is tried first only because it is the cheapest lookup.
+kazam_server_table_key <- function(tables, name) {
+  if (!nzchar(name)) {
+    return(NULL)
+  }
+  if (exists(name, envir = tables, inherits = FALSE)) {
+    return(name)
+  }
+  keys <- ls(tables, all.names = TRUE)
+  keys <- keys[tolower(keys) == tolower(name)]
+  if (length(keys) == 0) {
+    return(NULL)
+  }
+  keys[[1]]
+}
+
+# Where the table is stored: the environment and the name in it,
+# or NULL if there is no such table.
+# The scopes are searched in order, each regardless of case,
+# so a temporary table shadows a shared table whose name differs only in case,
+# even if the shared one matches the name exactly.
+kazam_server_locate_table <- function(session, name, temporary = FALSE) {
+  for (tables in kazam_server_table_scopes(session, temporary)) {
+    key <- kazam_server_table_key(tables, name)
+    if (!is.null(key)) {
+      return(list(home = tables, name = key))
     }
   }
-  kazam_server_error("Table not found: ", name)
+  NULL
+}
+
+# Looks up a table by name: temporary tables of the session first,
+# then the tables of the database.
+kazam_server_find_table <- function(session, name) {
+  location <- kazam_server_locate_table(session, name)
+  if (is.null(location)) {
+    kazam_server_error("Table not found: ", name)
+  }
+  get(location$name, envir = location$home, inherits = FALSE)
+}
+
+# Stores a table, replacing any previous version.
+# Stored tables carry no qualifiers: a query sets its own when it reads them.
+kazam_server_store_table <- function(home, name, rel) {
+  rel$tables <- rep(NA_character_, length(rel$names))
+  assign(name, rel, envir = home)
+}
+
+# SQL: statements --------------------------------------------------------------
+
+# Statements other than queries change the database instead of returning rows.
+# Each one returns the number of rows it affected,
+# which clients can ask for after executing it.
+
+kazam_sql_eval_statement <- function(ast, ctx) {
+  switch(
+    ast$kind,
+    create = kazam_sql_eval_create(ast, ctx),
+    insert = kazam_sql_eval_insert(ast, ctx),
+    update = kazam_sql_eval_update(ast, ctx),
+    delete = kazam_sql_eval_delete(ast, ctx),
+    drop = kazam_sql_eval_drop(ast, ctx)
+  )
+}
+
+# An empty table with the given columns.
+kazam_sql_empty_table <- function(names, types) {
+  list(
+    names = names,
+    tables = rep(NA_character_, length(names)),
+    types = types,
+    columns = lapply(types, function(type) kazam_server_types[[type]]),
+    nrow = 0L
+  )
+}
+
+# A temporary table goes into the session, any other table into the database,
+# where all sessions see it.
+# A temporary table may have the name of a database table, which it then hides.
+kazam_sql_eval_create <- function(ast, ctx) {
+  session <- ctx$session
+  home <- if (ast$temporary) {
+    session$temp_tables
+  } else {
+    session$database$tables
+  }
+  if (!is.null(kazam_server_table_key(home, ast$name))) {
+    kazam_server_error("Table already exists: ", ast$name)
+  }
+
+  if (is.null(ast$query)) {
+    rel <- kazam_sql_empty_table(ast$columns$names, ast$columns$types)
+  } else {
+    rel <- kazam_sql_eval_query(ast$query, ctx)
+    # A column of untyped NULLs gets a type, as in the result of a query.
+    rel$types[rel$types == "NULL"] <- "BOOLEAN"
+  }
+  # Column names are matched regardless of case,
+  # so names that differ only in case would be ambiguous.
+  duplicated <- rel$names[duplicated(tolower(rel$names))]
+  if (length(duplicated) > 0) {
+    kazam_server_error("Duplicate column name: ", duplicated[[1]])
+  }
+
+  kazam_server_store_table(home, ast$name, rel)
+  # CREATE TABLE ... AS SELECT inserts the rows of the query.
+  rel$nrow
+}
+
+# The table that a statement changes, together with where it is stored.
+kazam_sql_target_table <- function(session, name) {
+  location <- kazam_server_locate_table(session, name)
+  if (is.null(location)) {
+    kazam_server_error("Table not found: ", name)
+  }
+  location$rel <- get(location$name, envir = location$home, inherits = FALSE)
+  location
+}
+
+# The position of a column of a table, matched like column references
+# in expressions: exactly, or else regardless of case.
+kazam_sql_column_index <- function(rel, name) {
+  j <- which(rel$names == name)
+  if (length(j) == 0) {
+    j <- which(tolower(rel$names) == tolower(name))
+  }
+  if (length(j) != 1) {
+    kazam_server_error("Column not found: ", name)
+  }
+  j
+}
+
+# INSERT appends rows. Each value is converted to the type of its column,
+# the same conversion that CAST performs, so that the text '2020-01-01'
+# becomes a DATE in a DATE column, and 1 becomes TRUE in a BOOLEAN column.
+# Columns that are not listed get NULL.
+kazam_sql_eval_insert <- function(ast, ctx) {
+  target <- kazam_sql_target_table(ctx$session, ast$name)
+  rel <- target$rel
+
+  j <- seq_along(rel$names)
+  if (!is.null(ast$columns)) {
+    j <- vapply(ast$columns, kazam_sql_column_index, integer(1), rel = rel)
+    if (anyDuplicated(j)) {
+      kazam_server_error(
+        "Column listed twice in INSERT: ",
+        ast$columns[duplicated(j)][[1]]
+      )
+    }
+  }
+  types <- rel$types[j]
+
+  values <- if (is.null(ast$query)) {
+    kazam_sql_eval_values(ast$rows, types, ctx)
+  } else {
+    kazam_sql_eval_insert_query(ast$query, types, ctx)
+  }
+  n <- values$nrow
+
+  # Every column of the table grows by `n` rows: by the new values,
+  # or by NULLs for the columns that the statement does not list.
+  for (k in seq_along(rel$names)) {
+    add <- if (k %in% j) {
+      values$columns[[match(k, j)]]
+    } else {
+      kazam_sql_cast(list(type = "NULL", value = rep(NA, n)), rel$types[[k]])
+    }
+    rel$columns[[k]] <- kazam_sql_column(
+      rel$types[[k]],
+      c(unclass(rel$columns[[k]]), unclass(add))
+    )
+  }
+  rel$nrow <- rel$nrow + n
+
+  kazam_server_store_table(target$home, target$name, rel)
+  n
+}
+
+# A row of VALUES must have one value for each target column.
+kazam_sql_check_column_count <- function(n_values, types) {
+  if (n_values != length(types)) {
+    kazam_server_error(
+      "INSERT has ",
+      n_values,
+      " values but ",
+      length(types),
+      " target columns"
+    )
+  }
+}
+
+# Evaluates the rows of VALUES, which may hold any expressions,
+# into one column per target type.
+# Converting value by value would be slow for long lists of rows:
+# instead, the values of a column that share a type are combined,
+# then converted together.
+kazam_sql_eval_values <- function(rows, types, ctx) {
+  ctx$rel <- kazam_sql_one_row()
+  for (row in rows) {
+    kazam_sql_check_column_count(length(row), types)
+  }
+  columns <- lapply(seq_along(types), function(j) {
+    cells <- lapply(rows, function(row) kazam_sql_eval(row[[j]], ctx))
+    cell_types <- vapply(cells, function(v) v$type, character(1))
+    column <- kazam_sql_cast(
+      list(type = "NULL", value = rep(NA, length(rows))),
+      types[[j]]
+    )
+    for (type in unique(cell_types)) {
+      i <- which(cell_types == type)
+      x <- do.call(c, lapply(cells[i], function(v) unclass(v$value)))
+      v <- list(type = type, value = kazam_sql_column(type, x))
+      column[i] <- kazam_sql_cast(v, types[[j]])
+    }
+    column
+  })
+  list(columns = columns, nrow = length(rows))
+}
+
+# INSERT ... SELECT converts the columns of the query to the target types.
+kazam_sql_eval_insert_query <- function(query, types, ctx) {
+  rel <- kazam_sql_eval_query(query, ctx)
+  kazam_sql_check_column_count(length(rel$names), types)
+  columns <- lapply(seq_along(types), function(j) {
+    v <- list(type = rel$types[[j]], value = rel$columns[[j]])
+    kazam_sql_cast(v, types[[j]])
+  })
+  list(columns = columns, nrow = rel$nrow)
+}
+
+# The rows of a table for which the WHERE condition is TRUE, all without one.
+kazam_sql_where_rows <- function(where, rel, ctx) {
+  if (is.null(where)) {
+    return(seq_len(rel$nrow))
+  }
+  ctx$rel <- rel
+  condition <- kazam_sql_eval(where, ctx)
+  kazam_sql_check_boolean(condition, "WHERE")
+  which(condition$value)
+}
+
+# The columns of a table can be qualified with its name in WHERE and SET.
+kazam_sql_qualify <- function(rel, name) {
+  rel$tables <- rep(name, length(rel$names))
+  rel
+}
+
+# UPDATE computes all new values from the old row, as SQL requires:
+# in SET a = b, b = a, the two columns swap.
+kazam_sql_eval_update <- function(ast, ctx) {
+  target <- kazam_sql_target_table(ctx$session, ast$name)
+  rel <- kazam_sql_qualify(target$rel, ast$name)
+  rows <- kazam_sql_where_rows(ast$where, rel, ctx)
+
+  # The new values are computed for the matching rows only,
+  # so that a row that WHERE excludes cannot make a conversion fail.
+  ctx$rel <- kazam_sql_slice(rel, rows)
+  updated <- rel
+  for (assignment in ast$assignments) {
+    j <- kazam_sql_column_index(rel, assignment$column)
+    v <- kazam_sql_eval(assignment$expr, ctx)
+    updated$columns[[j]][rows] <- kazam_sql_cast(v, rel$types[[j]])
+  }
+
+  kazam_server_store_table(target$home, target$name, updated)
+  length(rows)
+}
+
+kazam_sql_eval_delete <- function(ast, ctx) {
+  target <- kazam_sql_target_table(ctx$session, ast$name)
+  rel <- kazam_sql_qualify(target$rel, ast$name)
+  rows <- kazam_sql_where_rows(ast$where, rel, ctx)
+
+  kept <- setdiff(seq_len(rel$nrow), rows)
+  kazam_server_store_table(target$home, target$name, kazam_sql_slice(rel, kept))
+  length(rows)
+}
+
+kazam_sql_eval_drop <- function(ast, ctx) {
+  location <- kazam_server_locate_table(ctx$session, ast$name, ast$temporary)
+  if (is.null(location)) {
+    if (ast$if_exists) {
+      return(0L)
+    }
+    kazam_server_error("Table not found: ", ast$name)
+  }
+  rm(list = location$name, envir = location$home)
+  0L
 }
 
 # Statements -------------------------------------------------------------------
@@ -1627,25 +2094,39 @@ kazam_server_statement <- function(session, statement) {
   get(statement, envir = session$statements, inherits = FALSE)
 }
 
-# Executing evaluates the query and keeps the result, a relation,
+# Executing a query evaluates it and keeps the result, a relation,
 # as a cursor positioned before the first row.
+# Executing any other statement changes the database and keeps an empty result,
+# without columns or rows, so that fetching from it is not an error.
 # The reply describes the columns of the result, like the RowDescription
-# message in the Postgres protocol.
+# message in the Postgres protocol, and tells how many rows the statement
+# affected and whether the result is complete, like CommandComplete:
+# a query has affected no rows, and its rows are yet to be fetched.
 kazam_server_execute <- function(session, statement) {
   session <- kazam_server_session(session)
   statement <- kazam_server_statement(session, statement)
 
   ctx <- list(session = session, params = statement$params, now = Sys.time())
-  result <- kazam_sql_eval_query(statement$ast, ctx)
-  # A column of NULLs has no type of its own; clients see it as BOOLEAN,
-  # the type of NA in R.
-  result$types[result$types == "NULL"] <- "BOOLEAN"
+  is_query <- statement$ast$kind == "query"
+  if (is_query) {
+    result <- kazam_sql_eval_query(statement$ast, ctx)
+    # A column of NULLs has no type of its own; clients see it as BOOLEAN,
+    # the type of NA in R.
+    result$types[result$types == "NULL"] <- "BOOLEAN"
+    rows_affected <- 0L
+  } else {
+    rows_affected <- as.integer(kazam_sql_eval_statement(statement$ast, ctx))
+    result <- kazam_sql_empty_table(character(), character())
+  }
 
   statement$result <- result
   statement$position <- 0L
+  statement$rows_affected <- rows_affected
   list(
     ok = TRUE,
-    columns = list(names = result$names, types = result$types)
+    columns = list(names = result$names, types = result$types),
+    rows_affected = rows_affected,
+    completed = !is_query
   )
 }
 
